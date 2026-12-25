@@ -6,7 +6,7 @@ import { settings } from '../../settings.ts'
 import { here, wash } from '../light.ts'
 import { INK, disc, inAir, line, mixInk, outline, poly, sculpt, slide } from '../paint.ts'
 import type { CreatureSlot } from '../slots.ts'
-import { TILE_ART, TILE_SHEET } from '../tiles.ts'
+import { looseOres } from '../tiles.ts'
 import { createMemory, createRemains, nearest } from './parts.ts'
 
 const [COIL, VALVE, FLESH, NECK, SHARD] = [0, 1, 2, 3, 4]
@@ -57,7 +57,7 @@ export const snapshell: CreatureSlot<Snapshell> = ({ stamps, glow, dust, chips, 
   // The coil is lit the way the rock face round it is.
   const set = stamps(art, { columns: 5, max: 40, layer: 2.5, lamp: max(wash(here), inAir()) })
   const parts = stamps(art, { columns: 5, max: 260, layer: 5.55 })
-  const pearls = stamps(TILE_ART, { ...TILE_SHEET, max: 20, layer: 5.56 })
+  const pearls = stamps(looseOres(), { columns: ORES.length, max: 20, layer: 5.56 })
   const lids = stamps(art, { columns: 5, max: 80, layer: 5.57 })
   const remains = createRemains(parts)
   const poise = createMemory((_: Snapshell) => ({ out: POSES.shut.out, gape: 0, breath: Math.random() }))

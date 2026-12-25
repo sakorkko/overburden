@@ -1,6 +1,6 @@
 import { Box2, ClampToEdgeWrapping, DataTexture, LinearFilter, RGBAFormat, Vector2, type Node, type WebGPURenderer } from 'three/webgpu'
 import { texture, vec2 } from 'three/tsl'
-import { WORLD_H, WORLD_W } from '../sim/content.ts'
+import { ORES, WORLD_H, WORLD_W } from '../sim/content.ts'
 import { T, at, eternal, inside, solid as blocks, type World } from '../sim/world.ts'
 
 /** Texels per tile, tiles of margin round the map, and the farthest distance that is stored. */
@@ -43,6 +43,25 @@ export function createField(renderer: WebGPURenderer) {
   const solid = new Uint8Array(TW * TH)
   const shapeMap = makeMap(shape, W, H)
   const memoryMap = makeMap(memory, TW, TH)
+  const veins = new Uint8Array(TW * TH * 4)
+  const veinMap = makeMap(veins, TW, TH)
+  const matter = new Uint8Array(TW * TH * 4)
+  const matterMap = makeMap(matter, TW, TH)
+  /** Marks what lies in the rock, as far as it has been seen. */
+  const stain = () => {
+    veins.fill(0)
+    matter.fill(0)
+    for (let y = 0; y < WORLD_H; y++) for (let x = 0; x < WORLD_W; x++) {
+      if (!world.seen[at(x, y)]) continue
+      const tile = world.tiles[at(x, y)]!
+      const i = ((y + PAD) * TW + x + PAD) * 4
+      const ore = ORES[tile - T.ORE]
+      if (ore) veins.set([ore.color >> 16, (ore.color >> 8) & 255, ore.color & 255, 255], i)
+      if (tile === T.SLAB) matter[i] = 255
+      if (tile === T.BRINE) matter[i + 1] = 255
+    }
+    veinMap.needsUpdate = matterMap.needsUpdate = true
+  }
   const patch = new Uint8Array((PATCH * RES) ** 2 * 4)
   const patchMap = makeMap(patch, PATCH * RES, PATCH * RES)
 
@@ -135,14 +154,13 @@ export function createField(renderer: WebGPURenderer) {
     }
   }
 
-  /** Slabs and dressed stone keep straight edges: marks a tile that is one, or touches one. */
+  /** Dressed stone and iron keep straight edges: marks a tile that is one, or touches one. */
   const dress = (tx: number, ty: number) => {
     let hard = 0
     for (let y = ty - PAD - 1; y <= ty - PAD + 1; y++) {
       for (let x = tx - PAD - 1; x <= tx - PAD + 1; x++) {
         if (!inside(x, y) || !world.seen[at(x, y)]) continue
-        const tile = world.tiles[at(x, y)]!
-        if (tile === T.SLAB || eternal(tile)) hard = 255
+        if (eternal(world.tiles[at(x, y)]!)) hard = 255
       }
     }
     memory[(ty * TW + tx) * 4 + 2] = hard
@@ -173,6 +191,10 @@ export function createField(renderer: WebGPURenderer) {
   return {
     shapeAt: (p: Node<'vec2'>) => texture(shapeMap, uv(p)),
     memoryAt: (p: Node<'vec2'>) => texture(memoryMap, uv(p)),
+    /** Ore in the rock: how much of it is near (a), and its colour times that. */
+    veinAt: (p: Node<'vec2'>) => texture(veinMap, uv(p)),
+    /** Slab (r) and brine (g) in the rock: how much of it is near. */
+    matterAt: (p: Node<'vec2'>) => texture(matterMap, uv(p)),
     /** Starts over with another world. */
     load(next: World) {
       world = next
@@ -183,6 +205,7 @@ export function createField(renderer: WebGPURenderer) {
       Object.assign(block, { x0: 0, y0: 0, x1: TW, y1: TH })
       measure()
       settle()
+      stain()
       shapeMap.needsUpdate = true
       memoryMap.needsUpdate = true
     },
@@ -199,16 +222,17 @@ export function createField(renderer: WebGPURenderer) {
           if (!world.seen[at(x, y)] || seen[i] === DRY) continue
           if (seen[i] === 0) {
             fresh = true
-            seen[i] = -Math.min(1, Math.hypot(x + 0.5 - cx, y + 0.5 - cy) * 0.14)
-            const tile = world.tiles[at(x, y)]!
-            if (tile === T.SLAB || eternal(tile)) for (let ty = y + PAD - 1; ty <= y + PAD + 1; ty++) for (let tx = x + PAD - 1; tx <= x + PAD + 1; tx++) dress(tx, ty)
+            // Open air is there at once, or a falling Bell would drop through painted rock; stone comes into view more slowly.
+            seen[i] = -Math.min(1, Math.hypot(x + 0.5 - cx, y + 0.5 - cy) * (blocks(world.tiles[at(x, y)]!) ? 0.14 : 0.1))
+            if (eternal(world.tiles[at(x, y)]!)) for (let ty = y + PAD - 1; ty <= y + PAD + 1; ty++) for (let tx = x + PAD - 1; tx <= x + PAD + 1; tx++) dress(tx, ty)
           }
-          const now = seen[i] = Math.min(DRY, seen[i]! + dt * 3.6)
+          const now = seen[i] = Math.min(DRY, seen[i]! + dt * (blocks(world.tiles[at(x, y)]!) ? 3.6 : 14))
           memory[i * 4] = Math.max(0, Math.min(1, now)) * 255
           memory[i * 4 + 3] = Math.max(0, Math.min(now, (DRY - now) / (DRY - 1))) * 255
           fading = true
         }
       }
+      if (fresh || changed) stain()
       if (fresh || changed || behind) behind = !refresh(Math.floor(cy))
       if (fading || changed) memoryMap.needsUpdate = true
       return fresh

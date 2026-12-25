@@ -448,7 +448,7 @@ export const cork: KeeperSlot<Cork> = inSlices(paintings, (kit, art) => {
       else if (!k.awake) glow(x, k.y - 3.5, 7, '#c8a888', 0.45)
       else if (quiet) glow(ex, ey, 3.4, '#e8dcc0', 0.55)
 
-      for (const f of all) f.flash.value = k.flash > 0 ? 0.9 : 0
+      for (const f of all) f.flash.value = k.flash > 0 ? 0.28 : 0
       if (k.open > 0.05) glow(x, k.y - k.h - 0.5, 3.4, PINK, k.open * (weak ? 0.4 : 0.55))
 
       // Its beard goes where the air goes.

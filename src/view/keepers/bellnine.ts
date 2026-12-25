@@ -308,8 +308,8 @@ export const bellnine: KeeperSlot<BellNine> = inSlices(paintings, ({ group, stam
       plate.mesh.scale.x = Math.sign(turn)
 
       const seen = k.lamp === 'dark' && !asleep && k.mode !== 'stuck' ? 0.12 : 1
-      for (const part of [tub, dome, wheels, bit]) { part.glow.value = damp(part.glow.value, seen * 1.1, 9, dt); part.flash.value = k.flash > 0 ? 0.8 : 0; part.fade.value = damp(part.fade.value, seen < 1 ? 0.6 : 1, 9, dt) }
-      soft.flash.value = k.flash > 0 ? 1.2 : 0
+      for (const part of [tub, dome, wheels, bit]) { part.glow.value = damp(part.glow.value, seen * 1.1, 9, dt); part.flash.value = k.flash > 0 ? 0.3 : 0; part.fade.value = damp(part.fade.value, seen < 1 ? 0.6 : 1, 9, dt) }
+      soft.flash.value = k.flash > 0 ? 0.5 : 0
       tub.frame.value = dome.frame.value = Math.min(WEAR - 1, Math.floor(hurt * WEAR))
 
       blink -= dt

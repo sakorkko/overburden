@@ -151,7 +151,7 @@ export function createBellSound(desk: Desk) {
       const rating = PRESSURE_RATING[rig.levels.hull]! + d.mods.ratingShift
       const press = Math.min(1, (d.y - rating + CREAK_FROM) / (CREAK_FROM + 6))
       creakIn -= dt
-      if (press > 0 && creakIn <= 0) {
+      if (press > 0 && creakIn <= 0 && !lease.docked) {
         creakIn = (3.6 - 3 * press) * (0.7 + 0.6 * Math.random())
         creak(press)
       }

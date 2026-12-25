@@ -15,7 +15,7 @@ import type { Plain } from './scenery.ts'
 export const ease = (t: number, from: number, to: number) => { const k = Math.min(1, Math.max(0, (t - from) / (to - from))); return k * k * (3 - 2 * k) }
 
 /** Rows the camera stands at below, at the wheel, and above, over the dock. */
-const BELOW = WHEEL.floor - 3.8
+export const BELOW = WHEEL.floor - 3.8
 const ABOVE = -2.9
 /** When it gets to the plain, and by when everything has happened there. */
 const ARRIVED = 36.5

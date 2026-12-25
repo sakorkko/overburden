@@ -1,6 +1,7 @@
 import { ORES, type OreId, type PartId, type StoreId } from '../sim/content.ts'
 import type { RelicId } from '../sim/relics.ts'
 import { TUNE } from '../sim/script.ts'
+import { drawOre } from '../view/tiles.ts'
 
 /**
  * Every picture in the interface, as SVG text. Colours come from where a picture is used, through three CSS variables:
@@ -11,23 +12,33 @@ const svg = (kind: string, w: number, h: number, inside: string) =>
 
 const circle = (x: number, y: number, r: number, cls = '') => `<circle cx="${x}" cy="${y}" r="${r}" class="${cls}"/>`
 const path = (d: string, cls = '') => `<path d="${d}" class="${cls}"/>`
-const pearl = (x: number, y: number, r: number) => path(`M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`)
 
-/** Ores are told apart by outline first and colour second. */
-const ORE_SHAPES: Record<OreId, string> = {
-  tinshell: path('M12 20 3 11Q4 4 12 4T21 11Z') + path('M12 19V5M12 19 7 6M12 19 17 6M12 19 4 10M12 19 20 10', 'cut'),
-  verdigris: path('M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z') + path('M9 9h6v6H9Z', 'cut'),
-  amberwrack: path('M8 3Q14 11 13 15A5 5 0 0 1 3 15Q3 11 8 3Z') + path('M17 9Q21 15 20.500 17.500A3.500 3.500 0 0 1 13.500 17.500Q14 14 17 9Z'),
-  pearlstone: pearl(8, 9, 5.5) + pearl(17, 11, 4.5) + pearl(11, 17.5, 4.5) + path('M6 7.500A3 3 0 0 1 8 6', 'cut'),
-  stormglass: path('M14 2 4 13h6L8 22 20 10h-7Z'),
-  abyssite: path('M12 2 21 7v10l-9 5-9-5V7Z') + path('M12 7 16.500 9.500v5L12 17l-4.500-2.500v-5Z', 'cut'),
-  heartsalt: path('M12 1 14.500 9.500 23 12 14.500 14.500 12 23 9.500 14.500 1 12 9.500 9.500Z') + circle(12, 12, 2, 'cut'),
+const bead = (x: number, y: number, r: number) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`
+/** The outline of each ore for the chart, on a 24 by 24 grid: told apart by shape first and colour second. */
+export const ORE_PATHS: Record<OreId, string> = {
+  tinshell: 'M12 20 3 11Q4 4 12 4T21 11Z',
+  verdigris: 'M4 4h16v16H4Z',
+  amberwrack: 'M8 3Q14 11 13 15A5 5 0 0 1 3 15Q3 11 8 3ZM17 9Q21 15 20.500 17.500A3.500 3.500 0 0 1 13.500 17.500Q14 14 17 9Z',
+  pearlstone: bead(8, 9, 5.5) + bead(17, 11, 4.5) + bead(11, 17.5, 4.5),
+  stormglass: 'M14 2 4 13h6L8 22 20 10h-7Z',
+  abyssite: 'M12 2 21 7v10l-9 5-9-5V7Z',
+  heartsalt: 'M12 1 14.500 9.500 23 12 14.500 14.500 12 23 9.500 14.500 1 12 9.500 9.500Z',
 }
 export const oreColor = (id: OreId) => `#${ORES.find(o => o.id === id)!.color.toString(16).padStart(6, '0')}`
-export const oreArt = (id: OreId) => `<svg class="art ore" viewBox="0 0 24 24" style="--fill:${oreColor(id)}" aria-hidden="true">${ORE_SHAPES[id]}</svg>`
-/** The same outlines for a canvas, on a 24 by 24 grid. */
-export const orePath = (id: OreId) => [...ORE_SHAPES[id].matchAll(/ d="([^"]+)" class=""/g)].map(m => m[1]).join('')
-
+const painted = new Map<OreId, string>()
+/** The same piece of ore that lies in the rock. Painted once. */
+export const oreArt = (id: OreId) => {
+  let src = painted.get(id)
+  if (!src) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 96
+    const g = canvas.getContext('2d')!
+    g.scale(96, 96)
+    drawOre(g, id)
+    painted.set(id, src = canvas.toDataURL())
+  }
+  return `<img class="art ore" src="${src}" alt="">`
+}
 const STORE_SHAPES: Record<StoreId, string> = {
   flare: path('M10 11h5v10h-5Z') + path('M12.500 11C8 8 10 5 12.500 1.500 15 5 17 8 12.500 11Z', 'glow') + path('M10 15h5'),
   charge: path('M5 10h11v10H5Z') + path('M5 13h11M5 17h11') + path('M16 12q4 0 3-5', 'thin') + path('M17 5l2-3 2 3-2 2Z', 'glow'),
@@ -68,16 +79,6 @@ const markShapes = (n: number) => {
 export const markArt = (n: number) => svg('mark', 48, 62, markShapes(n))
 /** Everything a mark is made of, scratched at (x, y), for the back of a plate. */
 export const markAt = (n: number, x: number, y: number, size: number) => `<g transform="translate(${x} ${y}) scale(${size})">${markShapes(n)}</g>`
-
-/** The tidewrights' wheel, with the ten marks where its teeth are. */
-export function wheelArt(lit: (n: number) => boolean) {
-  const spokes = Array.from({ length: 10 }, (_, n) => {
-    const a = n * 36
-    return `<g transform="rotate(${a} 200 200)"><path d="M192 88h16l6 80h-28Z" class="iron"/><path d="M166 12h68l-7 72h-54Z" class="tooth${lit(n) ? ' lit' : ''}"/>
-      <g transform="translate(179 25) scale(.88 .8)" class="${lit(n) ? 'lit' : 'blank'}">${lit(n) ? markShapes(n) : ''}</g></g>`
-  }).join('')
-  return svg('wheel', 400, 400, `${circle(200, 200, 176, 'iron')}${circle(200, 200, 168, 'groove')}${circle(200, 200, 116, 'groove')}${circle(200, 200, 108, 'hole')}${spokes}${circle(200, 200, 40, 'iron')}${circle(200, 200, 26, 'groove')}${circle(200, 200, 9, 'hole')}`)
-}
 
 /** The Trust's seal: a tap, politely shut. */
 export const sealArt = (id: string) => svg('seal', 120, 120, `<defs><path id="${id}" d="M60 60m-43 0a43 43 0 1 1 86 0a43 43 0 1 1-86 0"/></defs>

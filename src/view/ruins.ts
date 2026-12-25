@@ -3,7 +3,7 @@ import { attribute, float, mix, positionGeometry, smoothstep, step, texture, var
 import type { Ruin } from '../sim/ground.ts'
 import { rng } from '../sim/world.ts'
 import { FAR, type Field } from './field.ts'
-import { behind, bite, here } from './light.ts'
+import { behind, here, toBite } from './light.ts'
 import { INK, box, disc, line, paint, poly, slide, type Pen } from './paint.ts'
 
 /** The sheet, in tiles, and how finely it is painted: scenery in the back row may be a little soft. */
@@ -118,18 +118,20 @@ function pump(g: Pen) {
 
 /** The wall of a gullet, six rows that repeat: soft folds hanging like drapery, slick along the hem. Nothing in it lies level. */
 function gullet(g: Pen) {
-  box(g, '#4a1c42', 0, 0, 9, 6)
+  box(g, '#241230', 0, 0, 9, 6)
   // Seven hems to the sheet, each shifted by a seventh of a fold, so that the last one meets the first.
   const hem = (x: number, n: number) => 1.15 * Math.abs(Math.sin((x / 3 + n * 3 / 7) * Math.PI))
   // From the bottom up: each fold hangs over the one below it.
   for (let n = 7; n > -3; n--) {
     const y = n * 0.857
     const fold = (off: number) => Array.from({ length: 91 }, (_, i) => [i / 10, y + off + hem(i / 10, n)] as const)
-    poly(g, slide(g, 0, y, 0, y + 1.3, '#4a1c40', '#7a3262', '#a04c78'), [0, y - 1.2], [9, y - 1.2], ...fold(0).reverse())
+    poly(g, slide(g, 0, y, 0, y + 1.3, '#22102c', '#381c44', '#4c2856'), [0, y - 1.2], [9, y - 1.2], ...fold(0).reverse())
     line(g, '#260d26', 0.13, ...fold(0.06))
-    line(g, '#e08cae', 0.06, ...fold(-0.05))
+    line(g, '#73406c', 0.03, ...fold(-0.05))
     for (let i = 0; i < 9; i++) { const x = 0.35 + i + ((n + 7) % 2) * 0.4; line(g, '#260d2660', 0.05, [x, y + hem(x, n) - 0.75], [x + 0.04, y + hem(x, n) - 0.12]) }
-    for (let i = 0; i < 3; i++) { const x = i * 3 + 1.5 - (((n + 7) * 9 / 7) % 3); if (x > 0) { disc(g, '#260d26', x, y + hem(x, n) - 0.3, 0.09); disc(g, '#8fe0d4', x, y + hem(x, n) - 0.3, 0.04) } }
+    const x = 4.5 - (((n + 7) * 9 / 7) % 3)
+    disc(g, '#260d26', x, y + hem(x, n) - 0.3, 0.09)
+    disc(g, '#8fe0d4', x, y + hem(x, n) - 0.3, 0.04)
   }
 }
 
@@ -173,7 +175,7 @@ export function createRuins(scene: Scene, field: Field) {
   const along = mix(q, q.yx, turned).add(0.5).mul(cell.zw).add(cell.xy).div(vec2(WIDE, HIGH))
   const skin = texture(sheet, varying(vec2(along.x, float(1).sub(along.y))))
   // Only ever on the open side of the edge, and in its shadow close to it.
-  const inward = field.shapeAt(here).r.sub(0.5).mul(-2 * FAR).max(bite.z.sub(here.distance(bite.xy)))
+  const inward = field.shapeAt(here).r.sub(0.5).mul(-2 * FAR).max(toBite(here).negate())
   // A tunnel dug across the border of a shell or a throat must not find the picture cut off.
   const fromBorder = here.sub(around.xy).min(around.zw.sub(here))
   material.colorNode = skin.rgb.mul(behind(vec3(0.3, 0.32, 0.38))).mul(smoothstep(0.05, 0.6, inward).mul(0.75).add(0.25))

@@ -4,6 +4,7 @@ import { createDev } from './dev.ts'
 import type { createInput } from './input.ts'
 import { runLoop } from './loop.ts'
 import { onSettings } from './settings.ts'
+import { oreById } from './sim/content.ts'
 import type { GameEvent } from './sim/events.ts'
 import { createLease, fightIn, type Lease, type Signing } from './sim/lease.ts'
 import { LEASE_KEY, loadLease, saveLease } from './sim/save.ts'
@@ -58,7 +59,9 @@ export function startApp({ renderer, backend, mount, input, sound, query }: Setu
       sound.react(e, lease)
       ui.react(e)
       // A blink of stillness makes a heavy hit land.
-      if (e.type === 'keeper') frozen = Math.max(frozen, { hit: 0.04, slam: 0.03, bite: 0.07, letgo: 0.25 }[e.cue as 'hit'] ?? 0)
+      if (e.type === 'keeper') frozen = Math.max(frozen, { hit: 0.08, slam: 0.03, bite: 0.07, letgo: 0.25 }[e.cue as 'hit'] ?? 0)
+      if (e.type === 'hurt' && e.amount >= 1 || e.type === 'blast') frozen = Math.max(frozen, 0.05)
+      if (e.type === 'ore' && e.kept && oreById(e.ore).value >= 100) frozen = Math.max(frozen, 0.035)
       if (e.type === 'docked' || e.type === 'lost' || e.type === 'plate' || e.type === 'found' || (e.type === 'keeper' && e.cue === 'letgo')) saveAt = 0
     }
   }
@@ -68,7 +71,7 @@ export function startApp({ renderer, backend, mount, input, sound, query }: Setu
     if (elsewhere || fightIn(lease)) return
     if (saveLease(lease) || warned || !lease.clock) return
     warned = true
-    ui.notice('This browser will not keep your lease. Close the page and it is gone.', 10)
+    ui.notice('This browser will not keep your lease. Close the page and it is gone.', 10, true)
   }
   const game: Game = {
     get lease() { return lease },

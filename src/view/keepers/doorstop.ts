@@ -256,7 +256,7 @@ export const doorstop: KeeperSlot<Doorstop> = kit => {
       // It rears on its hips, so they stay where they are.
       const hip = 0.72
       const trunk = joint(root, -hip + Math.cos(lean) * hip - squash * 0.12, -rise + Math.sin(lean) * hip, lean + shaking * 0.05)
-      const flash = k.flash > 0 ? 1.5 : 0
+      const flash = k.flash > 0 ? 0.28 : 0
 
       const leg = (i: number) => {
         const [fore, far] = [i > 1, i % 2 === 1]
@@ -290,7 +290,7 @@ export const doorstop: KeeperSlot<Doorstop> = kit => {
       leg(3)
       puppet.put('trunk', trunk, { flash, tall: 1 + breath * 0.02 })
       const swell = Math.max(0.02, now.dome * (1 + breath * (mode === 'stun' ? 0.06 : 0.02)))
-      const soft = mode === 'stun' && k.awake ? 1.05 + Math.sin(clock * 9) * 0.25 : 0.35
+      const soft = (mode === 'stun' && k.awake ? 0.42 + Math.sin(clock * 9) * 0.12 : 0.35) + (k.flash > 0 ? 0.5 : 0)
       if (now.dome > 0.06) puppet.put('dome', joint(trunk, 0, -0.05), { flash, glow: soft, tall: 0.42 + swell * 0.55, wide: 0.96 })
       // Shut, the plates lie over each other like tiles; open, they stand off to either side. They crack as it is worn down.
       const open = Math.min(1, now.dome * 1.05)
@@ -337,7 +337,7 @@ export const doorstop: KeeperSlot<Doorstop> = kit => {
       const spin = clock * 7
       const at: Spot = mode === 'stun' ? [eye.x + Math.cos(spin), eye.y + Math.sin(spin)] : [eye.x + dir * 3, eye.y + (mode === 'lookup' ? -5 : 0.4)]
       look(eye.x, eye.y, ...at, tense || (k.awake && (gallop || mode === 'snap')), k.awake ? 1 : 0.4, { shut: now.lid, turn: (head.turn + 0.25) * Math.sign(side) })
-      if (k.awake && mode === 'stun') glow(trunk.x, trunk.y - 0.7, 3, FLESH, soft * 0.75)
+      if (k.awake && mode === 'stun') glow(trunk.x, trunk.y - 0.7, 2.2, FLESH, soft * 0.6)
 
       if (gallop && chance(30)) emit({ kind: 'chip', x: x - dir * 1.1, y: k.y - 0.1, vx: -dir * 4 * Math.random(), vy: -2 - Math.random() * 3, size: 0.08, life: 0.6, gravity: 18, color: '#b06a48' })
       // It snores.
@@ -346,7 +346,7 @@ export const doorstop: KeeperSlot<Doorstop> = kit => {
     },
     react(e) {
       if (e.cue === 'slam') { sparks(e.x, e.y, '#ffb45a', 24, 9, 3); jolt.hit(22); swing.hit(9) }
-      if (e.cue === 'hit') { jolt.hit(9); swing.hit(3) }
+      if (e.cue === 'hit') { jolt.hit(18); swing.hit(7) }
       if (e.cue === 'attack' || e.cue === 'close') swing.hit(-5)
     },
   }

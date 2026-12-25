@@ -1,5 +1,5 @@
 import { BufferAttribute, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshBasicNodeMaterial, type Node } from 'three/webgpu'
-import { attribute, cos, float, floor, normalize, positionGeometry, pow, sin, texture, varying, vec2, vec3 } from 'three/tsl'
+import { attribute, cos, float, floor, luminance, normalize, positionGeometry, pow, sin, texture, varying, vec2, vec3 } from 'three/tsl'
 import { ambient, lit } from './light.ts'
 import { inAir, type Relief } from './paint.ts'
 
@@ -55,7 +55,7 @@ export function createStamps(art: Relief, { columns, rows = 1, max, layer, lamp 
   const bump = relief.rg.sub(0.5).mul(2).mul(varying(vec2(p.z.sign(), p.w.sign())))
   const [vc, vs] = [varying(c), varying(s)]
   const normal = normalize(vec3(bump.x.mul(vc).add(bump.y.mul(vs)), bump.y.mul(vc).sub(bump.x.mul(vs)), 0.6))
-  const own = skin.rgb.mul(relief.a).mul(glow).add(ambient.mul(pow(normal.z.oneMinus(), 2)).mul(2)).add(skin.rgb.mul(ambient).mul(0.5)).add(vec3(1, 0.75, 0.6).mul(flash))
+  const own = skin.rgb.mul(relief.a).mul(glow).add(ambient.mul(pow(normal.z.oneMinus(), 2)).mul(2)).add(skin.rgb.mul(ambient).mul(0.5)).add(vec3(1, 0.75, 0.6).mul(flash).mul(luminance(skin.rgb).mul(1.6).add(0.05)))
   material.colorNode = lit({ color: skin.rgb, normal, gloss: relief.b.mul(1.1), lamp, glow: own })
   material.opacityNode = skin.a.mul(fade)
   const mesh = new Mesh(geometry, material)

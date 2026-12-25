@@ -88,9 +88,9 @@ export const inAir = () => lightAt().a.mul(beam(here))
 /**
  * A sculpted figure lit by the world, centred on (x, y) in tile space. `glow` scales its own light, `flash` whitens it.
  * `fill` is light it always has, for what must never be lost in the dark; `steady` is for the Bell, which any light may
- * brighten or shade but hardly tint. `frames` splits the art into equal columns, picked with `frame`. `mask` hides it where it is 0.
+ * brighten or shade but hardly tint. `frames` splits the art into equal columns, picked with `frame`. `mask` hides it where it is 0, `dim` darkens it.
  */
-export function figure(art: Relief, w: number, h: number, x: number, y: number, layer: number, { gloss = 0.4, lamp = inAir(), frames = 1, fill = 0, steady = false, from, mask = float(1) }: { gloss?: number; lamp?: Node<'float'>; frames?: number; fill?: number; steady?: boolean; from?: Node<'vec3'>; mask?: Node<'float'> } = {}) {
+export function figure(art: Relief, w: number, h: number, x: number, y: number, layer: number, { gloss = 0.4, lamp = inAir(), frames = 1, fill = 0, steady = false, from, mask = float(1), dim = float(1) }: { gloss?: number; lamp?: Node<'float'>; frames?: number; fill?: number; steady?: boolean; from?: Node<'vec3'>; mask?: Node<'float'>; dim?: Node<'float'> } = {}) {
   const glow = uniform(1)
   const flash = uniform(0)
   const fade = uniform(1)
@@ -105,12 +105,12 @@ export function figure(art: Relief, w: number, h: number, x: number, y: number, 
   const material = new MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, side: DoubleSide, forceSinglePass: true })
   // A thin rim of the air's own colour keeps every figure clear of the wall behind it.
   const rim = pow(normal.z.oneMinus(), 2.2).mul(1.6)
-  const own = skin.rgb.mul(relief.a.mul(glow).add(fill)).add(ambient.mul(rim)).add(vec3(1, 0.75, 0.6).mul(flash))
+  const own = skin.rgb.mul(relief.a.mul(glow).add(fill)).add(ambient.mul(rim)).add(vec3(1, 0.75, 0.6).mul(flash).mul(luminance(skin.rgb).mul(1.6).add(0.05)))
   if (steady) {
     // Lit as grey, so what is left is how much light there is; only a trace of its colour goes on.
     const light = lit({ color: vec3(0.6), normal, gloss: relief.b.mul(gloss), lamp, ...(from && { from }) }).div(0.6)
     material.colorNode = skin.rgb.mul(clamp(mix(vec3(luminance(light)), light, 0.15), 0.55, 1.3)).add(own)
-  } else material.colorNode = lit({ color: skin.rgb, normal, gloss: relief.b.mul(gloss), lamp, glow: own, ...(from && { from }) })
+  } else material.colorNode = lit({ color: skin.rgb, normal, gloss: relief.b.mul(gloss), lamp, glow: own, ...(from && { from }) }).mul(dim)
   material.opacityNode = skin.a.mul(fade).mul(mask)
   const mesh = new Mesh(new PlaneGeometry(w, h), material)
   mesh.position.set(x, -y, 0)
@@ -183,11 +183,14 @@ export function slide(g: Pen, x0: number, y0: number, x1: number, y1: number, ..
   return fade
 }
 
+const LETTERS = 'Besley, serif'
+const ruler = document.createElement('canvas').getContext('2d')!
 /** One line of printed text, `size` tiles tall. Its texture is its own, so dispose of that too. */
 export function label(text: string, color: string, size: number, x: number, y: number, layer: number) {
-  const w = text.length * 0.62 + 0.4
+  ruler.font = `800 100px ${LETTERS}`
+  const w = ruler.measureText(text).width / 100 + 0.4
   const map = paint(w, 1.2, 48, g => {
-    g.font = '700 1px ui-monospace, "JetBrains Mono", monospace'
+    g.font = `800 1px ${LETTERS}`
     g.textAlign = 'center'
     g.textBaseline = 'middle'
     g.strokeStyle = INK

@@ -1,14 +1,13 @@
 import { BOTTOM, DOCK_X, LIDS, ORES, PLACES, PRESSURE_RATING, STORES, WORLD_H, oreById, placeIndexAt, storeKey } from '../sim/content.ts'
 import { atWheel } from '../sim/finale.ts'
 import { KEEPER_INFO } from '../sim/keepers/kinds.ts'
-import { fightIn, onSale, type Lease } from '../sim/lease.ts'
+import { fightIn, hasMark, onSale, type Lease } from '../sim/lease.ts'
 import { HOOKS, RELICS } from '../sim/relics.ts'
 import { holdCount, sightOf, stat } from '../sim/rig.ts'
 import { fuelHome } from '../sim/route.ts'
 import { markArt, oreArt, relicArt, storeArt } from './art.ts'
 import { keeperName, money } from './desk.ts'
 import { endingText } from './ending.ts'
-import { hasMark } from './wheel.ts'
 
 /** Degrees the needles swing to either side of straight up. */
 const SWING = 125
@@ -16,7 +15,7 @@ const SWING = 125
 const FATHOM = 0.5
 /** Seconds between two looks for the way home: it walks every tunnel. */
 const ROUTE_SECONDS = 0.3
-const BRIEF_SECONDS = 10
+const BRIEF_SECONDS = 6
 
 const turn = (deg: number, r: number) => {
   const a = ((deg - 90) * Math.PI) / 180
@@ -31,7 +30,7 @@ const gauge = (name: string, label: string, marks: number, inside: string) => {
     return `<path d="M${turn(deg, 47)}L${turn(deg, i % 4 ? 43 : 39)}" class="${i % 4 ? 'tick' : 'tick long'}"/>`
   }).join('')
   return `<div class="gauge ${name}"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="51" class="dial"/>${inside}${ticks}
-    <text x="60" y="99" class="name">${label}</text><text x="60" y="84" class="count" data-r="${name}-count"></text>
+    <text x="60" y="103" class="name">${label}</text><text x="60" y="91" class="count" data-r="${name}-count"></text>
     <g class="needle" data-r="${name}-needle"><path d="M57.600 68 59.200 17h1.600L62.400 68Z"/></g><circle cx="60" cy="60" r="5.500" class="pin"/>
     <path d="M27 40A39 39 0 0 1 72 22 46 46 0 0 0 27 40Z" class="shine"/><path d="M50 9 57 33 46 45 61 58 55 78M57 33 74 44 90 40M61 58 80 70" class="crack"/></svg></div>`
 }
@@ -44,8 +43,8 @@ const soundingLine = () => {
   return `<svg class="soundline" viewBox="0 0 44 ${WORLD_H * px}" style="height:${WORLD_H * FATHOM}rem" aria-hidden="true" data-r="line"><rect x="0" width="44" height="3000" class="unsafe" data-r="unsafe"/><path d="M40 0V${WORLD_H * px}" class="cord"/>${lids}${marks}</svg>`
 }
 
-/** A `brief` one is only a suggestion and goes away by itself. */
-export interface Hint { id: string; keys: readonly string[]; text: string; brief?: boolean }
+/** A `brief` one is only a suggestion and goes away by itself. A `vital` one is shown whatever else is being said. */
+export interface Hint { id: string; keys: readonly string[]; text: string; brief?: boolean; vital?: boolean }
 
 /** The gauges in the corners and the words that come and go. Writes to the page only what is new. */
 export function createHud(mount: HTMLElement) {
@@ -63,7 +62,7 @@ export function createHud(mount: HTMLElement) {
         <p class="alarm" data-r="alarm" role="status"></p>
       </div>
       <div class="belt" data-r="belt"><div class="rack"><p data-r="hold-count"></p><div class="slots" data-r="slots" role="img"></div></div><div class="hooks" data-r="hooks"></div><ul class="stores">${STORES.map((s, i) => `<li data-r="store-${s.id}"><kbd>${i + 1}</kbd>${storeArt(s.id)}<span data-r="pips-${s.id}"></span></li>`).join('')}</ul></div>
-      <div class="keeper" data-r="keeper"><p data-r="keeper-name"></p><div class="health"><i data-r="health"></i><span data-r="shares"></span></div><p class="advice" data-r="advice"></p></div>
+      <div class="keeper" data-r="keeper"><p data-r="keeper-name"></p><div class="health"><i class="was" data-r="lost"></i><i data-r="health"></i><span data-r="shares"></span></div><p class="advice" data-r="advice"></p></div>
     </div>
     <div class="arrival" data-r="arrival" aria-hidden="true"></div>
     <div class="billslip" data-r="bill" role="status"></div>
@@ -86,13 +85,20 @@ export function createHud(mount: HTMLElement) {
   let lookIn = 0
   let cash = NaN
   let noticeLeft = 0
+  /** The last notice that had to wait. */
+  let waiting: { words: string; seconds: number } | undefined
   let arrivalLeft = 0
   let billLeft = 0
   let hinted = ''
   let hintedFor = 0
   let place = -1
+  let stowed: readonly number[] = []
   let of: Lease | undefined
 
+  const post = (words: string, seconds: number) => {
+    el('notice').innerHTML = words
+    noticeLeft = seconds
+  }
   const show = (name: string, words: string) => {
     if (words) el(name).innerHTML = words
     flag(name, 'on', !!words)
@@ -101,10 +107,14 @@ export function createHud(mount: HTMLElement) {
   return {
     /** Fuel the way home costs from here, as last worked out. */
     get need() { return need },
-    /** One line in passing. */
-    notice(words: string, seconds = 2.6) {
-      el('notice').innerHTML = words
-      noticeLeft = seconds
+    /** One line in passing. It waits until nobody speaks, and a newer one takes its place; what is `urgent`, like the answer to a key, comes at once. */
+    notice(words: string, seconds = 2.6, urgent = false) {
+      if (urgent) post(words, seconds)
+      else waiting = { words, seconds }
+    },
+    hush() {
+      noticeLeft = 0
+      waiting = undefined
     },
     /** The slip with the bill, beside the game, until it has been read or the Bell drives off. */
     bill(words: string) {
@@ -121,6 +131,7 @@ export function createHud(mount: HTMLElement) {
         cash = rig.cash
         place = placeIndexAt(d.y)
         lookIn = noticeLeft = arrivalLeft = billLeft = 0
+        waiting = undefined
       }
       const over = finale.stage === 'climb' || finale.stage === 'done'
       flag('hud', 'off', covered || over || finale.stage === 'ringing')
@@ -133,7 +144,7 @@ export function createHud(mount: HTMLElement) {
       const here = placeIndexAt(d.y)
       text('place', d.y < 0.5 ? 'Low Water' : d.y > LIDS[4]! ? 'Below' : PLACES[here]!.name)
       if (here > place && d.y < LIDS[4]!) {
-        el('arrival').innerHTML = `<b>${PLACES[here]!.name}</b><span>${PLACES[here]!.from} fathoms</span>`
+        el('arrival').innerHTML = `<b>${PLACES[here]!.name}</b>`
         arrivalLeft = 4
       }
       place = Math.max(place, here)
@@ -191,14 +202,17 @@ export function createHud(mount: HTMLElement) {
       // The hold, one slot at a time.
       const slots = stat(rig, 'hold')
       const count = holdCount(rig.hold)
-      text('hold-count', count === slots ? 'Full' : `${count} of ${slots}`)
+      text('hold-count', count === slots ? 'Full' : '')
       flag('slots', 'full', count === slots)
       const cargo = ORES.map(o => rig.hold[o.id])
       if (fresh('cargo', `${cargo} ${slots} ${order?.ore}`)) {
-        const stones = ORES.flatMap(o => Array.from({ length: rig.hold[o.id] }, () => `<s class="${o.id === order?.ore ? 'wanted' : ''}">${oreArt(o.id)}</s>`))
+        // The slot of whatever has just come in jumps as the ore gets there.
+        const came = cargo.findIndex((n, i) => n > (stowed[i] ?? 0))
+        stowed = cargo
+        const stones = ORES.flatMap((o, k) => Array.from({ length: rig.hold[o.id] }, (_, i) => `<s class="${o.id === order?.ore ? 'wanted' : ''} ${k === came && i === rig.hold[o.id] - 1 ? 'new' : ''}">${oreArt(o.id)}</s>`))
         el('slots').innerHTML = stones.join('') + '<s></s>'.repeat(Math.max(0, slots - count))
         el('slots').style.setProperty('--across', String(slots > 32 ? 11 : slots > 14 ? Math.ceil(slots / 3) : slots > 8 ? 7 : 8))
-        el('slots').setAttribute('aria-label', `Hold: ${ORES.filter(o => rig.hold[o.id]).map(o => `${rig.hold[o.id]} ${o.name}`).join(', ') || 'empty'}`)
+        el('slots').setAttribute('aria-label', `Hold, ${count} of ${slots}: ${ORES.filter(o => rig.hold[o.id]).map(o => `${rig.hold[o.id]} ${o.name}`).join(', ') || 'empty'}`)
       }
 
       // The belt.
@@ -225,28 +239,35 @@ export function createHud(mount: HTMLElement) {
         const { hint: advice, shares } = KEEPER_INFO[kind]
         text('keeper-name', keeperName(lease, kind))
         text('advice', advice)
-        move('health', `scaleX(${Math.max(0, hp / max).toFixed(3)})`)
+        for (const bar of ['health', 'lost']) move(bar, `scaleX(${Math.max(0, hp / max).toFixed(3)})`)
         html('shares', '<s></s>'.repeat(shares))
       }
 
       // Words that come and go.
+      const talking = !!radio.now
       if (!covered) {
         noticeLeft -= dt
         arrivalLeft -= dt
         billLeft -= dt
       }
+      if (waiting && !(noticeLeft > 0 || talking || covered)) {
+        post(waiting.words, waiting.seconds)
+        waiting = undefined
+      }
       flag('notice', 'on', noticeLeft > 0 && !over)
       flag('arrival', 'on', arrivalLeft > 0 && !covered && !over && !fight)
       flag('bill', 'on', billLeft > 0 && !covered && !over)
-      flag('radio', 'on', !!radio.now)
+      flag('radio', 'on', talking)
       if (radio.now) {
         text('from', radio.now.from)
         text('card', radio.now.text)
         flag('radio', 'pell', radio.now.from === 'Pell')
       }
+      const taken = talking || noticeLeft > 0 || arrivalLeft > 0
+      const busy = !hint?.vital && taken
       if (hint?.id !== hinted) [hinted, hintedFor] = [hint?.id ?? '', 0]
-      else if (!covered) hintedFor += dt
-      const shown = covered || (hint?.brief && hintedFor > BRIEF_SECONDS) ? undefined : hint
+      else if (!covered && !taken) hintedFor += dt
+      const shown = covered || busy || (hint?.brief && hintedFor > BRIEF_SECONDS) ? undefined : hint
       if (fresh('hint', shown?.id ?? '')) show('hint', shown ? `${shown.keys.map(k => `<kbd>${k}</kbd>`).join('')} ${shown.text}` : '')
 
       flag('ringing', 'on', finale.stage === 'ringing')
@@ -263,11 +284,11 @@ export function hintFor(lease: Lease, learnt: readonly string[], need: number): 
   const { rig } = d
   if (lease.loss || lease.ride || finale.stage === 'ringing' || finale.stage === 'climb') return undefined
   const all: readonly (Hint & { when: boolean })[] = [
-    { id: 'flask', keys: [String(storeKey('flask'))], text: 'spare flask', when: rig.fuel <= 0 && rig.stores.flask > 0 },
+    { id: 'flask', keys: [String(storeKey('flask'))], text: 'spare flask', when: rig.fuel <= 0 && rig.stores.flask > 0, vital: true },
     { id: 'wheel', keys: ['Enter'], text: 'the wheel', when: atWheel(lease) },
     { id: 'dock', keys: ['Enter'], text: 'shop', when: !!docked && lease.stats.trips > 0 },
-    { id: 'drive', keys: ['←', '→'], text: 'drive', when: d.y < 1 && Math.abs(d.x - DOCK_X) < 2.2 },
-    { id: 'drill', keys: ['↓'], text: 'drill down', when: d.y < 1 && Math.abs(d.x - DOCK_X) >= 2 },
+    { id: 'drive', keys: ['←', '→'], text: 'drive', when: d.y < 1 && Math.abs(d.x - DOCK_X) < 2.2, vital: true },
+    { id: 'drill', keys: ['↓'], text: 'drill down', when: d.y < 1 && Math.abs(d.x - DOCK_X) >= 2, vital: true },
     { id: 'fly', keys: ['↑'], text: 'fly', when: !docked && d.y > 3 && (holdCount(rig.hold) >= stat(rig, 'hold') || rig.fuel < need * 1.5 + 8) },
     { id: 'sonar', keys: ['Space'], text: 'sonar', when: !docked && d.y > 4 && sightOf(rig).ping > 0 },
     { id: 'patch', keys: [String(storeKey('patch'))], text: 'tar patch', when: !docked && rig.stores.patch > 0 && rig.hull < stat(rig, 'hull') / 2 },

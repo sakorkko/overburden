@@ -182,7 +182,7 @@ function drawTracks(g: Pen) {
 
 /** Four frames of the bit turning. It points down from its collar; tin and steel are cones, then come two augers and a thing somebody found. */
 function drawBit(g: Pen, level: number) {
-  const long = [0.27, 0.37, 0.42, 0.46, 0.5][level]!
+  const long = [0.36, 0.41, 0.44, 0.47, 0.5][level]!
   const half = [0.15, 0.165, 0.185, 0.2, 0.2][level]!
   const metal = ['#b4bfc0', '#e4ecee', '#ffc24a', '#8ff0e4', '#b684ff'][level]!
   for (let frame = 0; frame < 4; frame++) {
@@ -233,10 +233,10 @@ function drawLamp(g: Pen, level: number) {
 }
 
 /** An ink line round the whole Bell and a soft pale light behind it, so that it stands clear of any wall. */
-function drawHalo(g: Pen, hull: HTMLCanvasElement, tracks: HTMLCanvasElement) {
+function drawHalo(g: Pen, hull: HTMLCanvasElement, tracks: HTMLCanvasElement, light: string) {
   const both = () => { g.drawImage(tracks, 0, 0, tracks.width / 4, tracks.height, -0.55, 0.035, 1.1, 0.4); g.drawImage(hull, -1, -1, 2, 2) }
   g.translate(1, 1)
-  g.shadowColor = '#fff0d8a0'
+  g.shadowColor = light
   for (const blur of [0.14, 0.05]) { g.shadowBlur = blur * PX; both() }
   g.shadowColor = INK
   g.shadowBlur = 0.03 * PX
@@ -264,7 +264,7 @@ export function createBell() {
   const tracks = figure(running, 1.1, 0.4, 0, 0.235, 6, { ...back, frames: 4, gloss: 0.5 })
   const empty = sculpt(0.1, 0.1, 10, () => {})
   const hull = figure(empty, 2, 2, 0, 0, 6.1, { ...back, gloss: 0.9 })
-  const bit = figure(empty, 1, 1, 0, 0, 5.9, { ...back, frames: 4, gloss: 1.2 })
+  const bit = figure(empty, 1, 1, 0, 0, 5.97, { ...back, frames: 4, gloss: 1.2 })
   const halo = card(paint(2, 2, PX, () => {}), 2, 2, 0, 0, 5.85)
   const eye = figure(empty, 0.6, 0.6, 0, 0, 6.2, { ...back, gloss: 0.5 })
   const arm = new Group()
@@ -273,7 +273,8 @@ export function createBell() {
   stalk.add(eye.mesh)
   eye.mesh.position.x = 0.2
   bit.mesh.position.y = -0.79
-  cab.add(halo, arm, hull.mesh, stalk)
+  const ring = card(paint(2, 2, PX, () => {}), 2, 2, 0, 0, 5.84)
+  cab.add(halo, ring, arm, hull.mesh, stalk)
 
   const burn = uniform(0)
   const flameMaterial = new MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: AdditiveBlending, side: 2, forceSinglePass: true })
@@ -297,6 +298,8 @@ export function createBell() {
   let turn = 1
   let bob = 0
   let bobSpeed = 0
+  let press = 0
+  let pressSpeed = 0
   let rolled = 0
   let bite = 0
   let swing = HALF
@@ -304,8 +307,18 @@ export function createBell() {
   let fed = 0
   return {
     group,
-    /** Its porthole lights up a moment after ore starts flying towards it. */
-    feed() { fed = 1 },
+    /** Its porthole lights up when ore drops into it, and it sinks a little under the weight. */
+    feed() {
+      fed = 1
+      if (!settings.calm) bobSpeed -= 1.1
+    },
+    /** It has dropped through and hits the ground. */
+    thud() { pressSpeed -= 4.5 },
+    /** Whitens all of it by `amount`; `ringed` puts a bright line round it. */
+    shine(amount: number, ringed: boolean) {
+      hull.flash.value = tracks.flash.value = bit.flash.value = amount
+      ring.visible = ringed
+    },
     /** Where a part sits, from the middle of the Bell: x to the side it faces, y down. */
     spot: (part: PartId) => SPOTS[part],
     refit(levels: Levels) {
@@ -315,8 +328,10 @@ export function createBell() {
       jets = levels.jets
       const body = sculpt(2, 2, PX, g => { g.translate(1, 1); drawHull(g, levels) }, g => { g.translate(1, 1); disc(g, '#ffffff', 0.1, -0.13, 0.125) })
       hull.wear(body)
-      halo.material.map?.dispose()
-      halo.material.map = paint(2, 2, PX, g => drawHalo(g, body.map.image, running.map.image))
+      for (const [mesh, light] of [[halo, '#fff0d830'], [ring, '#ffd0a0']] as const) {
+        mesh.material.map?.dispose()
+        mesh.material.map = paint(2, 2, PX, g => drawHalo(g, body.map.image, running.map.image, light))
+      }
       bit.wear(sculpt(4, 1, 160, g => drawBit(g, levels.drill)))
       eye.wear(sculpt(0.6, 0.6, PX, g => drawLamp(g, levels.sight), g => { if (levels.sight) disc(g, '#ffffff', 0.38 + levels.sight * 0.012, 0.3, 0.05, 0.13) }))
     },
@@ -328,14 +343,25 @@ export function createBell() {
       cab.scale.x = Math.abs(turn) < 0.18 ? Math.sign(facing) * 0.18 : turn
       // The hull rides on its springs: landings press it down, falls let it hang.
       const load = grounded ? 0 : Math.max(-0.05, Math.min(0.05, -vy * 0.004)) + 0.03
-      if (grounded && wasFalling > 2) bobSpeed -= Math.min(2.6, wasFalling * 0.2)
+      if (grounded && wasFalling > 2) {
+        bobSpeed -= Math.min(2.6, wasFalling * 0.2)
+        pressSpeed -= Math.min(9, wasFalling * 0.75)
+      }
       wasFalling = grounded ? 0 : vy
       bobSpeed += ((load - bob) * 190 - bobSpeed * 13) * dt
       bob = Math.max(-0.1, Math.min(0.08, bob + bobSpeed * dt))
+      // Its shell gives: flat and wide when it lands, drawn out in a fast fall.
+      // In short steps, or the spring runs away when frames are long.
+      for (let left = dt; left > 0; left -= 0.008) {
+        const step = Math.min(left, 0.008)
+        pressSpeed += (((grounded ? 0 : Math.max(0, vy - 6) * 0.014) - press) * 560 - pressSpeed * 24) * step
+        press = settings.calm ? 0 : Math.max(-0.24, Math.min(0.13, press + pressSpeed * step))
+      }
       const jolt = () => settings.calm ? 0 : (Math.random() - 0.5) * 0.02
       const hum = drilling ? jolt() : Math.sin(time * 2.1) * 0.006
-      cab.position.set(drilling ? jolt() : 0, bob + hum, 0)
-      cab.scale.y = 1 + bob * 0.8
+      cab.position.set(drilling ? jolt() : 0, bob + hum + press * 0.35, 0)
+      cab.scale.y = 1 + bob * 0.8 + press
+      cab.scale.x *= 1 - press * 0.6
       group.rotation.z = damp(group.rotation.z, grounded ? 0 : -vx * 0.035, 10, dt)
       cab.rotation.z = damp(cab.rotation.z, grounded ? -vx * 0.012 : 0, 9, dt)
       if (grounded) rolled += vx * dt * 11
@@ -351,7 +377,9 @@ export function createBell() {
       stalk.rotation.z = damp(stalk.rotation.z, swing < 0.7 ? -0.9 : -0.12, 9, dt)
       eye.glow.value = 2.6 * lamp.value.w
       fed = Math.max(0, fed - dt * 1.5)
-      hull.glow.value = 0.75 + Math.sin(time * 3.1) * 0.08 + Math.sin(Math.min(1, fed * 2.5) * Math.PI) * 1.6
+      // Its porthole blinks now and then.
+      const awake = !settings.calm && Math.min(time % 4.7, time % 7.3) < 0.1 ? 0.15 : 1
+      hull.glow.value = 0.75 * awake + Math.sin(time * 3.1) * 0.08 + Math.sin(Math.min(1, fed * 2.5) * Math.PI) * 1.6
       burn.value = damp(burn.value, thrusting ? 1 : 0, thrusting ? 30 : 14, dt)
       for (const mesh of flames) {
         const long = (0.62 + (settings.calm ? 0.06 : Math.random() * 0.12)) * (1 + jets * 0.16) * (0.4 + burn.value * 0.6)

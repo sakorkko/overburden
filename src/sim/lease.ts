@@ -188,5 +188,7 @@ export function openHatch(lease: Lease, c: Chamber) {
 
 /** Marks in the logbook plus those found on this lease. */
 export const marks = (lease: Lease) => 10 - lease.plates.filter(p => !p.found).length
+/** Whether mark `n` is on the wall of this Bell. */
+export const hasMark = (lease: Lease, n: number) => !lease.plates.some(p => p.n === n && !p.found)
 
 export const updateLoad = (lease: Lease) => { lease.load = holdCount(lease.dive.rig.hold) / stat(lease.dive.rig, 'hold') }

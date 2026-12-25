@@ -38,7 +38,10 @@ export function createGrade(renderer: WebGPURenderer) {
   const bleeding = uniform(1)
   const halo = around(near.to.texture, 1).mul(0.12).add(around(mid.to.texture, 1.3, 8).mul(0.2)).add(around(wide.to.texture, 1.1, 8).add(around(wide.to.texture, 2.1, 8)).mul(0.17)).mul(bleeding)
 
-  const raw = texture(target.texture, screenUV).rgb.add(halo)
+  // Drawn small, the picture is sharpened a little as it is made larger.
+  const drawn = texture(target.texture, screenUV).rgb
+  const crisp = uniform(0)
+  const raw = drawn.add(drawn.sub(around(target.texture, 1)).mul(crisp)).max(0).add(halo)
   const from = screenUV.sub(0.5).mul(vec2(1.05, 1))
   const vignette = smoothstep(0.95, 0.28, from.length())
   const exposed = raw.mul(mix(0.5, 1.12, vignette))
@@ -62,6 +65,7 @@ export function createGrade(renderer: WebGPURenderer) {
     target.setSize(Math.round(width * ratio), Math.round(height * ratio))
     for (const { to, share } of passes) to.setSize(Math.ceil(width * ratio * share), Math.ceil(height * ratio * share))
     bleeding.value = bloom ? 1 : 0
+    crisp.value = scale < 1 ? 0.4 : 0
   }
   return {
     resize(w: number, h: number) {

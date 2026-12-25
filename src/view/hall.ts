@@ -1,7 +1,7 @@
 import { AdditiveBlending, Group, Mesh, MeshBasicNodeMaterial, PlaneGeometry } from 'three/webgpu'
 import { abs, atan, exp, length, positionLocal, sin, smoothstep, uniform, vec3 } from 'three/tsl'
 import { TUNE } from '../sim/script.ts'
-import { HATCH, WHEEL, type Chamber } from '../sim/lease.ts'
+import { HATCH, WHEEL, hasMark, type Chamber } from '../sim/lease.ts'
 import { at } from '../sim/world.ts'
 import type { Kit, Now } from './kit.ts'
 import { clock, here } from './light.ts'
@@ -192,9 +192,11 @@ export function createHall(kit: Kit) {
       const a = n * 0.6283 + turn
       const [x, y] = [HUB.x + Math.sin(a) * 2.48, HUB.y - Math.cos(a) * 2.48]
       if (!lease.dive.world.seen[at(Math.floor(x), Math.floor(y))]) continue
-      const on = Math.max(0, Math.min(1, lit - n))
-      marks.put(x, y, 0.62, 0.78, { cell: n, turn: a, glow: 0.08 + on * 3, fade: 0.35 + on * 0.65 })
-      if (on) glow(x, y, 1.5, '#8ff0ea', on * 0.7)
+      // The marks that have been found are on their teeth; they light up as they are rung.
+      if (!hasMark(lease, n)) continue
+      const on = Math.max(0.3, Math.min(1, lit - n))
+      marks.put(x, y, 0.62, 0.78, { cell: n, turn: a, glow: on * 3 })
+      glow(x, y, 1.5, '#8ff0ea', on * 0.7)
     }
     for (let i = 0; i < 6; i++) { const a = i * 1.047 + 0.5; glow(HUB.x + Math.cos(a) * DOOR, HUB.y + Math.sin(a) * DOOR, 3.4, '#2cc8cc', 0.42 * force.value) }
     glow(WHEEL.x, hall.floor - 5, 9, '#5a7ea8', 0.5)

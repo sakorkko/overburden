@@ -152,7 +152,7 @@ export const hinge: KeeperSlot<Hinge> = kit => {
   return {
     draw(k, { clock, dt, chance, lease }) {
       const { mode } = k
-      const flash = k.flash > 0 ? 1.4 : 0
+      const flash = k.flash > 0 ? 0.28 : 0
       const mouth = k.y - k.h
       const room = lease.chambers.find(c => c.keeper === k)!
       const [aim, gape, inhale, choke] = (['aim', 'gape', 'inhale', 'choke'] as const).map(m => k.awake && mode === m) as [boolean, boolean, boolean, boolean]
@@ -192,10 +192,10 @@ export const hinge: KeeperSlot<Hinge> = kit => {
       // The whole top is soft while it chokes: the frill wells up over both halves.
       if (k.open > 0.03) {
         const swell = k.open * (1 + Math.sin(clock * 9) * 0.04)
-        const soft = 0.8 + Math.sin(clock * 9) * 0.2
+        const soft = 0.5 + Math.sin(clock * 9) * 0.15
         puppet.put('mantle', joint(root, 0, -1.32), { flash, wide: 0.6 + swell * 0.72, tall: swell * tall * 0.95, glow: soft })
         puppet.put('pearl', joint(root, 0, -1.2 - swell * 0.5), { flash, wide: 0.4 + swell * 0.4, tall: 0.4 + swell * 0.4, glow: soft })
-        glow(k.x, mouth - 0.3, 3.4, FLESH, k.open * soft)
+        glow(k.x, mouth - 0.3, 2.6, FLESH, k.open * soft)
       }
       // What it chokes on sticks in the corner of its mouth.
       if (choke && k.lumps.some(l => l.mode === 'gone')) puppet.put('lump', joint(root, 0.78, -1.66 + gag, 0.5 + gag * 3), { wide: 0.5, tall: 0.5 })

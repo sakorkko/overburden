@@ -5,7 +5,7 @@ import { CYCLE, inBreath } from '../sim/breath.ts'
 import { WORLD_W } from '../sim/content.ts'
 import { lampLight } from '../sim/dive.ts'
 import { GROAN, hatchMiddle } from '../sim/keepers/index.ts'
-import { HATCH } from '../sim/lease.ts'
+import { HATCH, type Lease } from '../sim/lease.ts'
 import { sightOf } from '../sim/rig.ts'
 import { T, at, inside, solid, tileAt } from '../sim/world.ts'
 import { settings } from '../settings.ts'
@@ -42,8 +42,8 @@ const art = sculpt(6, 1, 130, g => {
     disc(g, puff, x, y, r)
   }
   g.translate(1, 0)
-  const ring = g.createRadialGradient(0.5, 0.5, 0.33, 0.5, 0.5, 0.49)
-  ring.addColorStop(0, '#ffe8c000'); ring.addColorStop(0.8, '#ffe8c0c0'); ring.addColorStop(1, '#ffe8c000')
+  const ring = g.createRadialGradient(0.5, 0.5, 0.43, 0.5, 0.5, 0.49)
+  ring.addColorStop(0, '#ffc07000'); ring.addColorStop(0.7, '#ffc070c0'); ring.addColorStop(1, '#ffc07000')
   disc(g, ring, 0.5, 0.5, 0.49)
 }, g => {
   disc(g, '#ffffff', 0.5, 0.27, 0.1, 0.13); disc(g, '#ffffff', 1.5, 0.65, 0.065)
@@ -62,6 +62,10 @@ export const hazards: LeaseSlot = ({ group, glow, flare, emit, dust, chips, spar
   const loose = stamps(TILE_ART, { ...TILE_SHEET, max: 60, layer: 4.8 })
   const wet = stamps(art, { columns: 6, max: 160, layer: 4.6 })
   const thrown = stamps(art, { columns: 6, max: 120, layer: 5.75 })
+  /** Charges lie in front of the Bell: it drops them where it stands. */
+  const armed = stamps(art, { columns: 6, max: 24, layer: 6.3 })
+  /** The side of the Bell each charge was set down on. */
+  const sides = new WeakMap<Lease['charges'][number], number>()
   const blasts: { x: number; y: number; radius: number; t: number }[] = []
 
   // The breath lies over the rock like a shadow: `dim` darkens it, `lit` lets the walls glow in slow waves.
@@ -167,10 +171,13 @@ export const hazards: LeaseSlot = ({ group, glow, flare, emit, dust, chips, spar
         const left = Math.min(1, c.t / 1.1)
         const tick = settings.calm ? 1 - left : (3 / (c.t + 0.16)) % 1 < 0.5 ? 1 : 0
         const swell = 1 + (1 - left) ** 3 * 0.14
-        thrown.put(c.x, c.y - 0.1, 0.92 * swell, 0.92 * swell, { cell: CHARGE, glow: 0.2 + tick * 6 })
-        glow(c.x, c.y, 2.8, '#ffb347', 0.15 + tick * 0.9)
-        const [fx, fy] = [c.x + Math.sin(left * 4) * 0.16, c.y - 0.24 - left * 0.36]
-        for (let k = 0; k < 1; k += 0.2) thrown.put(c.x + Math.sin(left * k * 4) * 0.16, c.y - 0.24 - left * k * 0.36, 0.06, 0.09, { cell: DROP, glow: 0, fade: 0.9 })
+        // It is set down beside the Bell, on the side it faced then.
+        if (!sides.has(c)) sides.set(c, d.facing)
+        const px = c.x + sides.get(c)! * 0.42 * Math.max(0, 1 - Math.hypot(c.x - d.x, c.y - d.y))
+        armed.put(px, c.y - 0.05, 0.92 * swell, 0.92 * swell, { cell: CHARGE, glow: 0.2 + tick * 6 })
+        glow(px, c.y, 4.5, '#ffb347', 0.12 + tick * (0.5 + (1 - left) * 0.7))
+        const [fx, fy] = [px + Math.sin(left * 4) * 0.16, c.y - 0.19 - left * 0.36]
+        for (let k = 0; k < 1; k += 0.2) armed.put(px + Math.sin(left * k * 4) * 0.16, c.y - 0.19 - left * k * 0.36, 0.06, 0.09, { cell: DROP, glow: 0, fade: 0.9 })
         glow(fx, fy, 0.9, '#fff0c0', 1.2)
         if (chance(60)) sparks(fx, fy, '#ffe0a0', 1, 3, 1)
       }
@@ -185,9 +192,9 @@ export const hazards: LeaseSlot = ({ group, glow, flare, emit, dust, chips, spar
           const size = b.radius * (1 + (i % 3) * 0.2) * (0.4 + grown * 0.8)
           thrown.put(b.x + Math.cos(a) * r, b.y + Math.sin(a) * r - k * k * 0.5, size, size, { cell: PUFF, turn: a + b.t * (i % 2 ? 0.7 : -0.7), glow: Math.max(0, 1 - k * 1.7) ** 2 * (settings.calm ? 1.2 : 3.2), fade: (1 - k) ** 0.8 * 0.9 })
         }
-        const front = Math.min(1, b.t / 0.28)
+        const front = Math.min(1, b.t / 0.16)
         const size = b.radius * 2 * (0.4 + front * 1.1)
-        if (front < 1) thrown.put(b.x, b.y, size, size, { cell: RING, glow: settings.calm ? 0.4 : 1.4, fade: 1 - front })
+        if (front < 1) thrown.put(b.x, b.y, size, size, { cell: RING, glow: settings.calm ? 0.4 : 1.4, fade: (1 - front) ** 2 })
       }
       while (blasts[0] && blasts[0].t > 0.8) blasts.shift()
 

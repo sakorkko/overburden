@@ -170,7 +170,7 @@ export const stowaway: KeeperSlot<Stowaway> = kit => {
       }
       // Rock is uneven, so it may overlap a little; the floor is flat.
       room.value.set(c.left - 0.32, c.right + 0.32, -c.top + 0.32, -c.floor - 0.1)
-      const flash = k.flash > 0 ? 1.4 : 0
+      const flash = k.flash > 0 ? 0.28 : 0
       woke = k.awake ? woke + dt : 0
       const waking = woke < WAKING && k.awake && k.mode === 'lurk'
       // Beaten it has dragged its bow back on once there is no wreck.
@@ -304,7 +304,7 @@ export const stowaway: KeeperSlot<Stowaway> = kit => {
         for (const i of [0, 1, 2]) limb(i, true)
         // The soft tail: tucked under the horn, or up and kicking.
         tuck = damp(tuck, stage && asleep ? 0 : k.beaten ? 0.55 : stage ? k.open : asleep ? 0 : 0.8 + k.open * 0.2, 14, dt)
-        const soft = asleep ? 0.12 : 0.85 + Math.sin(clock * 10) * 0.25
+        const soft = asleep ? 0.12 : 0.55 + Math.sin(clock * 10) * 0.18
         if (tuck > 0.05) {
           const kick = digging ? Math.sin(clock * 21) * 0.3 : Math.sin(clock * (asleep ? 1.5 : 7)) * 0.06
           let tail = joint(root, -0.52 * size, 0.04, kick * 0.5)

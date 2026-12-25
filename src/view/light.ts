@@ -20,8 +20,15 @@ export const here = vec2(positionWorld.x, positionWorld.y.negate())
 export const lamp = uniform(new Vector4(0, 0, 1.5, 1)).setGroup(renderGroup)
 /** Which way the lamp leans, y down. */
 export const aim = uniform(new Vector2(1, 0)).setGroup(renderGroup)
-/** The bite the drill has taken so far: x, y, radius. */
-export const bite = uniform(new Vector3(0, -99, 0.01)).setGroup(renderGroup)
+/** The hole being drilled: a slot from where this bite began to the middle of the Bell (x, y, x, y), and how wide it is there and round the bit. */
+export const bite = uniform(new Vector4(0, -99, 0, -99)).setGroup(renderGroup)
+export const bore = uniform(new Vector2()).setGroup(renderGroup)
+/** The tip of the bit while it drills, and how near the rock there is to giving, 0 to 1. */
+export const target = uniform(new Vector3(0, -99, 0)).setGroup(renderGroup)
+/** The keeper on stage: x, y, and 1 while there is one. The hall falls dark away from it. */
+export const star = uniform(new Vector3()).setGroup(renderGroup)
+/** Where the last blast went off: x, y, radius, and how many seconds ago. */
+export const scorch = uniform(new Vector4(0, -99, 1, 99)).setGroup(renderGroup)
 export const clock = uniform(0).setGroup(renderGroup)
 /** Size of one screen pixel in tiles, for edges that stay crisp at any resolution. */
 export const pixel = uniform(0.02).setGroup(renderGroup)
@@ -34,10 +41,17 @@ export const LAMP_COLOR = vec3(1, 0.7, 0.4)
 export const sunlight = uniform(new Vector3(1.5, 1.05, 0.68)).setGroup(renderGroup)
 export const sunward = uniform(new Vector3(-0.62, -0.46, 0.63)).setGroup(renderGroup)
 
-const target = new RenderTarget(16, 16, { type: HalfFloatType, depthBuffer: false })
+/** Tiles to the edge of the hole being drilled, negative inside it. */
+export const toBite = (p: Node<'vec2'>) => {
+  const along = bite.zw.sub(bite.xy)
+  const share = clamp(dot(p.sub(bite.xy), along).div(dot(along, along).add(0.0001)), 0, 1)
+  return min(p.distance(bite.xy.add(along.mul(share))).sub(bore.x), p.distance(target.xy).sub(bore.y))
+}
+
+const lightMap = new RenderTarget(16, 16, { type: HalfFloatType, depthBuffer: false })
 const texel = uniform(new Vector2()).setGroup(renderGroup)
 /** rgb: every light but the Bell's own. a: how much of the Bell's lamp gets here past the rock. */
-export const lightAt = (dx = 0, dy = 0) => texture(target.texture, screenUV.add(texel.mul(vec2(dx, dy))))
+export const lightAt = (dx = 0, dy = 0) => texture(lightMap.texture, screenUV.add(texel.mul(vec2(dx, dy))))
 
 /** How bright the lamp still is after `reach`, in the open air, with the beam it throws ahead. */
 export const beam = (p: Node<'vec2'>) => {
@@ -61,7 +75,7 @@ export const wash = (p: Node<'vec2'>) => {
 export const behind = (recall: Node<'vec3'>) => {
   const spare = lightAt().rgb
   const shade = smoothstep(0.35, 1.25, here.distance(lamp.xy.add(vec2(0, 0.1)))).mul(0.45).add(0.55)
-  return recall.mul(survey.mul(0.25).add(0.5)).add(LAMP_COLOR.mul(lightAt().a.mul(beam(here)).min(1)).mul(0.62)).add(spare.div(spare.add(0.6)).mul(0.2)).mul(shade)
+  return recall.mul(survey.mul(0.25).add(1)).add(LAMP_COLOR.mul(lightAt().a.mul(beam(here)).min(1)).mul(0.62)).add(spare.div(spare.add(0.6)).mul(0.2)).mul(shade)
 }
 
 /** Where all light but the lamp comes from, read off the slope of the light itself. */
@@ -139,7 +153,7 @@ export function createLight(field: Field) {
       If(t.greaterThan(far.sub(0.3)).or(left.lessThan(0.02)), () => { Break() })
       const q = from.add(way.mul(t))
       const free = min(field.shapeAt(q).r.sub(0.5).mul(-2.5), 9).toVar()
-      free.assign(max(free, bite.z.sub(q.distance(bite.xy))))
+      free.assign(max(free, toBite(q).negate()))
       left.assign(min(left, clamp(free.add(0.1).mul(wide).div(t), 0, 1)))
       t.addAssign(clamp(free, 0.14, 0.9))
     })
@@ -200,7 +214,7 @@ export function createLight(field: Field) {
   const ringTint = uniform(new Color())
   const sweep = screen(4)
   const behind = ring.z.sub(here.distance(ring.xy))
-  const front = smoothstep(-0.1, 0.05, behind).mul(exp(behind.max(0).mul(-1.8)))
+  const front = smoothstep(-0.1, 0.05, behind).mul(exp(behind.max(0).mul(-3.5)))
   sweep.material.fragmentNode = vec4(ringTint.mul(front), 0)
 
   let used = 0
@@ -209,8 +223,8 @@ export function createLight(field: Field) {
   return {
     /** Makes room for a view this many tiles large; how much of the world it shows is up to the camera. */
     resize(wide: number, tall: number) {
-      target.setSize(Math.round(wide * LIGHT_PX), Math.round(tall * LIGHT_PX))
-      texel.value.set(1 / target.width, 1 / target.height)
+      lightMap.setSize(Math.round(wide * LIGHT_PX), Math.round(tall * LIGHT_PX))
+      texel.value.set(1 / lightMap.width, 1 / lightMap.height)
     },
     /** A small shadowless light for this frame: brine, ore, sparks, a flame. */
     glow(x: number, y: number, radius: number, color: string, power: number) {
@@ -235,7 +249,7 @@ export function createLight(field: Field) {
     },
     /** Gets every kind of light ready to be drawn. */
     async prepare(renderer: WebGPURenderer, camera: OrthographicCamera) {
-      renderer.setRenderTarget(target)
+      renderer.setRenderTarget(lightMap)
       const done = compileAll(renderer, scene, camera, scene)
       renderer.setRenderTarget(null)
       await done
@@ -256,7 +270,7 @@ export function createLight(field: Field) {
       place.needsUpdate = tint.needsUpdate = true
       flares.forEach((f, i) => { f.mesh.visible = i < flaring })
       sun.visible = top < 24
-      renderer.setRenderTarget(target)
+      renderer.setRenderTarget(lightMap)
       renderer.render(scene, camera)
       renderer.setRenderTarget(null)
       used = flaring = 0
@@ -274,7 +288,8 @@ export const motes = (p: Node<'vec2'>, eye: Node<'vec2'>) => {
     const jitter = fract(sin(dot(id, vec2(127.1, 311.7)).add(seed)).mul(43758.5))
     const jitter2 = fract(jitter.mul(91.7))
     const at = fract(q).sub(vec2(jitter, jitter2).mul(0.7).add(0.15))
-    return smoothstep(size, size * 0.2, at.length()).mul(step(0.45, fract(jitter.mul(37.3)))).mul(sin(clock.mul(jitter2.mul(2).add(0.6)).add(jitter.mul(40))).mul(0.4).add(0.6))
+    const grain = jitter2.mul(jitter2).mul(size * 1.2).add(size * 0.4)
+    return smoothstep(grain, grain.mul(0.2), at.length()).mul(step(0.78, fract(jitter.mul(37.3)))).mul(sin(clock.mul(jitter2.mul(2).add(0.6)).add(jitter.mul(40))).mul(0.4).add(0.6))
   }
   return layer(1.5, 0, 0.055, 3).add(layer(2.6, 0.25, 0.06, 11).mul(0.6))
 }

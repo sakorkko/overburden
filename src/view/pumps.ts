@@ -1,10 +1,14 @@
+import { mix } from 'three/tsl'
 import type { Dock } from '../sim/lease.ts'
 import { ease } from './film.ts'
 import type { Kit, Now } from './kit.ts'
+import { star } from './light.ts'
 import { BRASS, INK, LAMP, TEAL, ball, box, disc, figure, line, mixInk, poly, sculpt, slide, type Figure, type Pen, type Spot } from './paint.ts'
 
 /** Half the width of a pump's picture. Its art is drawn with (0, 0) on the floor in the middle of the dock, up being negative. */
 const HALF = 3.4
+/** While a keeper is on stage its pump keeps in the background. */
+const modest = mix(1, 0.55, star.z)
 const BONES = '#a98f6c'
 const GREEN = '#4f7f74'
 const BRINE = '#3fc6cf'
@@ -181,8 +185,8 @@ export function createPumps(kit: Kit) {
     const { x, floor, index } = dock
     const tall = tallOf(dock)
     const blank = sculpt(0.1, 0.1, 10, () => {})
-    const body = figure(blank, HALF * 2, tall, x, floor - tall / 2, 4, { gloss: 0.7 })
-    const sign = figure(blank, 2.7, 0.9, 0, 0, 4.2, { gloss: 0.5 })
+    const body = figure(blank, HALF * 2, tall, x, floor - tall / 2, 4, { gloss: 0.7, dim: modest })
+    const sign = figure(blank, 2.7, 0.9, 0, 0, 4.2, { gloss: 0.5, dim: modest })
     // Hangs by its left chain, so that is what it turns about.
     sign.mesh.geometry.translate(1.15, -0.45, 0)
     body.mesh.visible = sign.mesh.visible = false

@@ -1,3 +1,4 @@
+import { settings } from '../settings.ts'
 import type { CreatureKind, Creature } from '../sim/creatures/kinds.ts'
 import type { GameEvent } from '../sim/events.ts'
 import type { Keeper } from '../sim/keepers/index.ts'
@@ -42,11 +43,13 @@ export function createSlots(tools: ReturnType<typeof createKit>) {
     }
     return {
       prepare: () => (made ??= make()).art.prepare?.() ?? true,
-      draw(near: T | undefined, now: Now) {
+      /** `jolt` pushes all of it aside. */
+      draw(near: T | undefined, now: Now, jolt = 0) {
         if (near !== undefined) made ??= make()
         if (!made) return
         const subject = near ?? idle
         made.kit.group.visible = subject !== undefined
+        made.kit.group.position.x = made.kit.loose.position.x = jolt
         if (subject !== undefined) made.art.draw(subject, now)
       },
       react(event: E) { made?.art.react?.(event) },
@@ -76,13 +79,17 @@ export function createSlots(tools: ReturnType<typeof createKit>) {
       const cast = castOf(lease)
       const close = cast.chambers.filter(c => row > Math.min(c.top, c.keeper.y) - NEAR && row < Math.max(c.floor, c.keeper.y) + NEAR && (c.keeper.awake || known(c.keeper.x, c.floor - 1))).map(c => c.keeper)
       const then = { ...now, lease: cast }
-      const pick = <K extends Keeper['kind']>(kind: K) => close.find((k): k is Extract<Keeper, { kind: K }> => k.kind === kind)
-      keepers.doorstop.draw(pick('doorstop'), then)
-      keepers.hinge.draw(pick('hinge'), then)
-      keepers.stowaway.draw(pick('stowaway'), then)
-      keepers.siphon.draw(pick('siphon'), then)
-      keepers.cork.draw(pick('cork'), then)
-      keepers.bell.draw(pick('bell'), then)
+      const meet = <K extends Keeper['kind']>(kind: K) => {
+        const k = close.find((k): k is Extract<Keeper, { kind: K }> => k.kind === kind)
+        // One that has just been hit gives way.
+        return [k, then, !settings.calm && !lease.loss && k && k.flash > 0 ? Math.sin(now.clock * 95) * 0.1 : 0] as const
+      }
+      keepers.doorstop.draw(...meet('doorstop'))
+      keepers.hinge.draw(...meet('hinge'))
+      keepers.stowaway.draw(...meet('stowaway'))
+      keepers.siphon.draw(...meet('siphon'))
+      keepers.cork.draw(...meet('cork'))
+      keepers.bell.draw(...meet('bell'))
 
       const some = <K extends CreatureKind>(kind: K) => {
         const all = lease.creatures.filter((c): c is Extract<Creature, { kind: K }> => c.kind === kind && Math.abs(c.y - row) < NEAR && known(c.x, c.y))

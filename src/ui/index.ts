@@ -62,7 +62,7 @@ export function createUi(mount: HTMLElement, game: Game, { skipTitle }: { skipTi
 
   const dock = () => {
     book.learn('dock')
-    hud.notice('', 0)
+    hud.hush()
     showDock(desk, visit)
   }
   const offer = (o: Offer) => showOffer(desk, o, () => { refused = o })
@@ -113,8 +113,8 @@ export function createUi(mount: HTMLElement, game: Game, { skipTitle }: { skipTi
         else hud.notice(lease.chambers.at(-1)!.keeper.beaten ? 'Pulled out' : 'Try again', 3)
       }
       const { x } = lease.dive
-      if (e.type === 'denied' && e.reason === 'stone' && (x < 1 || x > WORLD_W - 1)) hud.notice('The lease ends here.', 2)
-      else if (e.type === 'denied') hud.notice(DENIED[e.reason] + (e.reason === 'slab' && onSale(lease, 'charge') ? ` <kbd>${storeKey('charge')}</kbd>` : ''), 2)
+      if (e.type === 'denied' && e.reason === 'stone' && (x < 1 || x > WORLD_W - 1)) hud.notice('The lease ends here.', 2, true)
+      else if (e.type === 'denied') hud.notice(DENIED[e.reason] + (e.reason === 'slab' && onSale(lease, 'charge') ? ` <kbd>${storeKey('charge')}</kbd>` : ''), 2, true)
       if (e.type === 'sounded') hud.notice(`${e.depth} fathoms${lease.number > 1 || lease.soundings.paid ? '' : ': paid at the dock'}`, 3)
       if (e.type === 'relic' && e.cue === 'worked') hud.notice(`${RELICS[e.relic].name}${e.text ? `: ${e.text}` : ''}`)
       if (e.type === 'found' && e.what === 'crate') hud.notice('Haul recovered')

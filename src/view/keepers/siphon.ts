@@ -214,8 +214,8 @@ function createBrine(chop: Node<'float'>) {
   const foam = smoothstep(crowd.mul(lather), crowd.mul(lather).mul(0.3), down).mul(under)
   const lip = exp(down.mul(-11))
   const deep = smoothstep(0, 5, down)
-  const body = mix(vec3(0.02, 0.4, 0.5), vec3(0.003, 0.06, 0.11), deep.sqrt())
-  const skin = body.add(vec3(0.1, 0.85, 0.9).mul(nets).mul(0.55)).add(vec3(0.5, 1, 1).mul(rising).mul(0.6)).add(vec3(0.7, 2.6, 2.7).mul(lip)).add(vec3(1.5, 2.4, 2.3).mul(foam))
+  const body = mix(vec3(0.01, 0.17, 0.25), vec3(0.002, 0.03, 0.065), deep.sqrt())
+  const skin = body.add(vec3(0.1, 0.85, 0.9).mul(nets).mul(0.2)).add(vec3(0.5, 1, 1).mul(rising).mul(0.6)).add(vec3(0.5, 1.9, 2).mul(lip)).add(vec3(1.5, 2.4, 2.3).mul(foam))
   // It burns: a shiver of light stands on it.
   const fume = exp(down.mul(3.4)).mul(under.oneMinus()).mul(sin(here.x.mul(3.1).add(time.mul(1.9))).mul(sin(here.x.mul(1.27).sub(time.mul(1.1)))).mul(0.35).add(0.65))
 
@@ -227,7 +227,7 @@ function createBrine(chop: Node<'float'>) {
     mesh.renderOrder = layer
     return mesh
   }
-  const sheets = [cover(1, 5.75), cover(0.42, 6.3)]
+  const sheets = [cover(1, 5.75), cover(0.34, 6.3)]
   return {
     sheets,
     /** Fills a room up to `row`. Nothing shows while it is dry. */
@@ -395,7 +395,7 @@ export const siphon: KeeperSlot<Siphon> = inSlices({ rootArt, bodyArt, lidArt, p
     }
     const beat = Math.sin(clock * 9) * 0.5 + 0.5
     const swell = s.open * (1.12 + beat * 0.1)
-    if (s.open > 0) back.put(wall + out * (0.14 + s.open * 0.36), s.y, swell, swell * 1.08, { cell: BULB, turn, glow: 0.2 + s.open * (0.55 + beat * 0.45), flash: k.flash > 0 ? 1.5 : 0 })
+    if (s.open > 0) back.put(wall + out * (0.14 + s.open * 0.36), s.y, swell, swell * 1.08, { cell: BULB, turn, glow: 0.2 + s.open * (0.55 + beat * 0.45), flash: k.flash > 0 ? 0.5 : 0 })
     // Shut, the two halves of its cup meet in a beak; open, they fold back against the wall.
     const tremble = s.open > 0 && s.open < 1 ? Math.sin(clock * 70) * 0.05 : 0
     for (const side of [-1, 1]) {
@@ -425,7 +425,7 @@ export const siphon: KeeperSlot<Siphon> = inSlices({ rootArt, bodyArt, lidArt, p
       const wet = row < floor - 0.03
       if (wet) {
         const wide = room.right - room.left
-        for (let x = 0; x < 8; x++) glow(room.left + ((x + 0.5) * wide) / 8, row + 0.2, 4.4, BRINE, 0.42 + 0.1 * Math.sin(clock * 3 + x * 1.9) + chop.value * 0.12)
+        for (let x = 0; x < 8; x++) glow(room.left + ((x + 0.5) * wide) / 8, row + 0.2, 4.4, BRINE, 0.25 + 0.08 * Math.sin(clock * 3 + x * 1.9) + chop.value * 0.12)
         if (chance(16 + chop.value * 30)) emit({ kind: 'dust', x: room.left + Math.random() * wide, y: row - 0.05, vx: 0, vy: -0.8, size: 0.16, life: 0.9, color: '#8fe8ec' })
         if (chance(10 * chop.value)) emit({ kind: 'spark', x: room.left + Math.random() * wide, y: row, vx: (Math.random() - 0.5) * 2, vy: -2.4, gravity: 9, size: 0.05, life: 0.5, color: BRINE })
       }

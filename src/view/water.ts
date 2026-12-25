@@ -1,7 +1,7 @@
 import { CustomBlending, Mesh, MeshBasicNodeMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, type Node } from 'three/webgpu'
 import { clamp, exp, float, max, min, mix, sin, smoothstep, uniform, vec2, vec3, vec4 } from 'three/tsl'
 import { WORLD_H } from '../sim/content.ts'
-import { clock, here } from './light.ts'
+import { clock, here, lamp } from './light.ts'
 import type { Kit } from './kit.ts'
 import { eye } from './mood.ts'
 import { tintOf } from './paint.ts'
@@ -70,12 +70,14 @@ export function createWater({ group, sheet, field }: Kit, { shallow, deep, light
     .add(tintOf(light).mul(smoothstep(-0.75, 0.05, rock)).mul(0.13))
   const skin = smoothstep(0.075, 0.0, under.sub(0.03).abs())
   const glowBelow = exp(under.max(0).mul(-2.6))
-  const calm = body.mul(power).add(tintOf(light).mul(glowBelow).mul(0.45)).add(vec3(0.75, 1, 1).mul(skin).mul(1.5))
+  // The Bell's lamp clears the water round it.
+  const lampOn = smoothstep(3.2, 1, p.distance(lamp.xy)).mul(lamp.w)
+  const calm = body.mul(0.6).mul(lampOn.mul(-0.6).add(1)).mul(power).add(tintOf(light).mul(glowBelow).mul(0.35)).add(vec3(0.75, 1, 1).mul(skin).mul(1.5))
   // Foam: thick at the front, torn into streaks further down.
   const streaks = churn(vec2(p.x.mul(2.4), p.y.mul(0.7).add(clock.mul(6)))).mul(0.65).add(churn(vec2(p.x.mul(5.1), p.y.mul(1.6).add(clock.mul(9)))).mul(0.35))
   const foam = clamp(streaks.mul(1.5).sub(0.35).add(exp(under.max(0).mul(-0.55)).mul(1.25)).sub(under.mul(0.05)), 0, 1).mul(wild)
   const color = mix(calm, vec3(0.82, 0.95, 1).mul(streaks.mul(0.55).add(0.75)), foam.mul(0.92))
-  const solid = mix(float(1).sub(clear), 0.97, foam).add(skin.mul(0.3))
+  const solid = mix(float(1).sub(clear).mul(lampOn.mul(-0.7).add(1)), 0.97, foam).add(skin.mul(0.3))
 
   const material = new MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor })
   material.fragmentNode = vec4(color.mul(wet), clamp(solid, 0, 1).mul(wet))

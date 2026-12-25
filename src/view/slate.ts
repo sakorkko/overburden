@@ -503,7 +503,8 @@ function theThroat(base: RGB): Slate {
   const inks = [base, flesh, blend(base, rgb('#5b3f9a'), 0.5), blend(base, rgb('#b04a72'), 0.45), blend(base, rgb('#20183a'), 0.5), blend(base, rgb('#7d63b8'), 0.4)]
   s.each((_, __, i) => {
     s.height[i] = soft[i]! * 0.08 - 0.12
-    s.paint(i, blend(INK, base, soft[i]! * 0.6))
+    // Deep flesh between the folds, never black: only a hole is.
+    s.paint(i, blend(rgb('#63294e'), flesh, soft[i]! * 0.6))
     s.gloss[i] = 0.4
   })
   const aim = (x: number, y: number) => {
@@ -514,7 +515,7 @@ function theThroat(base: RGB): Slate {
   starts.forEach(({ x, y }, n) => {
     const ink = pick(rand, inks)
     const crest = blend(ink, rgb('#ff9fb4'), 0.34)
-    const under = blend(ink, rgb('#0d0820'), 0.68)
+    const under = blend(ink, rgb('#1c0c30'), 0.6)
     // The first folds lie deepest and widest; thin cords come last, on top.
     const early = 1 - n / starts.length
     const thick = 0.13 + early * 0.3 + rand() * 0.08
@@ -572,6 +573,9 @@ export function carve(index: number, color: string, size: number) {
   const relief = new Uint8Array(N * N * 4)
   const wide = blur(s.height, Math.round(PER_TILE * 0.16))
   const near = blur(s.height, Math.max(1, Math.round(PER_TILE * 0.035)))
+  // In the deep places wet things end in steps, which would glitter in every pixel: there the slopes are read a little softer.
+  const form = index < 3 ? s.height : blur(s.height, 1)
+  const floor = index === 4 ? 0.68 : 0.42
   let low = Infinity
   let high = -Infinity
   for (const h of s.height) { low = Math.min(low, h); high = Math.max(high, h) }
@@ -580,9 +584,12 @@ export function carve(index: number, color: string, size: number) {
       const i = y * N + x
       const h = s.height[i]!
       // Hollows are painted darker and crests lighter, so the forms hold even in flat light.
-      const cavity = clamp(1 + (h - wide[i]!) * 3.2 + (h - near[i]!) * 5, 0.42, 1.3)
-      const dx = (s.height[y * N + ((x + 1) & MASK)]! - s.height[y * N + ((x - 1) & MASK)]!) * PER_TILE * 0.5
-      const dy = (s.height[((y + 1) & MASK) * N + x]! - s.height[((y - 1) & MASK) * N + x]!) * PER_TILE * 0.5
+      const cavity = clamp(1 + (h - wide[i]!) * 3.2 + (h - near[i]!) * 5, floor, 1.3)
+      let dx = (form[y * N + ((x + 1) & MASK)]! - form[y * N + ((x - 1) & MASK)]!) * PER_TILE * 0.5
+      let dy = (form[((y + 1) & MASK) * N + x]! - form[((y - 1) & MASK) * N + x]!) * PER_TILE * 0.5
+      const steep = Math.min(1, 1.8 / Math.hypot(dx, dy, 0.001))
+      dx *= steep
+      dy *= steep
       const inv = 1 / Math.sqrt(dx * dx + dy * dy + 1)
       for (let c = 0; c < 3; c++) paint[i * 4 + c] = clamp(s.color[i * 3 + c]! * cavity) * 255
       paint[i * 4 + 3] = ((h - low) / (high - low)) * 255
@@ -608,7 +615,7 @@ const PILLARS: readonly Pillar[] = [
     const ledge = (k: number) => Math.sin((((k % 14) + 14) % 14) * 91.7 + n * 13.1)
     const low = Math.floor(bed)
     const jut = ledge(low) + (ledge(low + 1) - ledge(low)) * ramp(0.45, 1, bed - low)
-    return wide * (0.75 + jut * 0.3) + wave(y, 9, n) * 0.04 - Math.abs(x + wave(y, 1, n) * 0.35)
+    return wide * (0.75 + jut * 0.4) + wave(y, 9, n) * 0.04 - Math.abs(x + wave(y, 1, n) * 0.16)
   },
   // Coral trunks: bulbs on a stem.
   (x, y, n, wide) => {
@@ -618,9 +625,10 @@ const PILLARS: readonly Pillar[] = [
   },
   // Ship's frames: bowed ribs with cross-ties.
   (x, y, n, wide) => {
-    const rib = wide * 0.34 - Math.abs(x + wave(y, 1, n) * 0.9)
-    const second = wide * 0.16 - Math.abs(x + wave(y, 1, n) * 0.9 - wide * 0.9)
-    const tie = Math.abs(((((y / SLATE_TILES) * 8 + n * 0.37) % 1) + 1) % 1 - 0.5) < 0.055 ? wide * 1.5 - Math.abs(x) : -1
+    const off = x + wave(y, 1, n) * 0.9
+    const rib = wide * 0.34 - Math.abs(off)
+    const second = wide * 0.16 - Math.abs(off - wide * 0.9)
+    const tie = Math.abs(((((y / SLATE_TILES) * 8 + n * 0.37) % 1) + 1) % 1 - 0.5) < 0.055 ? wide * 0.45 - Math.abs(off - wide * 0.45) : -1
     return Math.max(rib, second, tie)
   },
   // Salt blades: tall spindles crossing at an angle.
@@ -636,7 +644,7 @@ const PILLARS: readonly Pillar[] = [
   },
 ]
 
-/** The caves behind the caves, as silhouettes: r is the near row, g the far row, b a scatter of far-off lights. */
+/** The caves behind the caves, as silhouettes: r is the near row (its edge up to a half, above that how far in), g the far row, b a scatter of far-off lights. */
 export function hollow(index: number) {
   const M = HOLLOW_PX
   const map = new Uint8Array(M * M * 4)
@@ -654,7 +662,7 @@ export function hollow(index: number) {
           const dx = ((((px - p.x) % SLATE_TILES) + SLATE_TILES * 1.5) % SLATE_TILES) - SLATE_TILES / 2
           inside = Math.max(inside, pillar(dx, py, p.n, p.wide))
         }
-        map[(y * M + x) * 4 + layer] = ramp(-0.03 - layer * 0.03, 0.03 + layer * 0.03, inside) * 255
+        map[(y * M + x) * 4 + layer] = (layer ? ramp(-0.06, 0.06, inside) : (ramp(-0.03, 0.03, inside) + ramp(0.03, 0.4, inside)) / 2) * 255
       })
     }
   }

@@ -100,8 +100,15 @@ export function createKit(scene: Scene, field: Field, light: Light, particles: R
     },
     for() {
       const group = new Group()
-      scene.add(group)
-      return { ...kit, group }
+      /** Its stamps. They are never hidden with the group, but can be pushed aside with it. */
+      const loose = new Group()
+      scene.add(group, loose)
+      const stamps: typeof kit.stamps = (art, sheet) => {
+        const made = kit.stamps(art, sheet)
+        loose.add(made.mesh)
+        return made
+      }
+      return { ...kit, group, loose, stamps }
     },
     /** Dying lights, once per frame and before `flush`. */
     fade(dt: number) {

@@ -179,6 +179,8 @@ export function createScreens(mount: HTMLElement, sound: Sound, idle: (code: str
     }
   }, { capture: true })
   addEventListener('keyup', e => {
+    // A Mac never says that a key was let go while Command was held.
+    if (e.key === 'Meta') { down.clear(); stale.clear() }
     down.delete(e.code)
     stale.delete(e.code)
     if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') pressing = undefined

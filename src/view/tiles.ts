@@ -1,152 +1,145 @@
 import { BufferAttribute, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshBasicNodeMaterial, type Scene } from 'three/webgpu'
 import { attribute, clamp, float, floor, max, mix, normalize, positionGeometry, sin, smoothstep, texture, varying, vec2, vec3, vec4 } from 'three/tsl'
-import { ORES, WORLD_H, WORLD_W, type OreId } from '../sim/content.ts'
+import { ORES, PLACES, WORLD_H, WORLD_W, type OreId } from '../sim/content.ts'
 import { shellAt } from '../sim/creatures/index.ts'
 import type { Lease } from '../sim/lease.ts'
-import { T, at, rng } from '../sim/world.ts'
+import { T, at, rng, tileAt, type World } from '../sim/world.ts'
 import type { Field } from './field.ts'
-import { ambient, beam, bite, clock, here, lightAt, lit, survey, wash, type Light } from './light.ts'
+import { ambient, beam, clock, here, lamp, lightAt, lit, survey, toBite, wash, type Light } from './light.ts'
+import { kept, recede } from './mood.ts'
 import { BRASS, INK, ball, box, disc, hex, line, mixInk, outline, poly, sculpt, slide, type Pen, type Relief } from './paint.ts'
 
-/** The atlas: 8 cells across, one kind per cell. A cell shows SPAN tiles, so a find can spill over its own tile. */
+/** The atlas: 8 cells across, one picture per cell. A cell shows SPAN tiles, so a find can spill over its own tile. */
 const COLUMNS = 8
-const ROWS = 3
+const ROWS = 6
 export const SPAN = 1.3
 const CELL_PX = 192
 
-/** A cut stone: each side its own flat facet, meeting off centre. */
-function gem(g: Pen, color: string, points: readonly (readonly [number, number])[], cx: number, cy: number) {
-  const tones = [mixInk(color, '#ffffff', 0.55), mixInk(color, '#ffffff', 0.2), color, mixInk(color, INK, 0.35), mixInk(color, INK, 0.55), mixInk(color, INK, 0.2)]
-  points.forEach((p, i) => {
-    const q = points[(i + 1) % points.length]!
-    const a = Math.atan2((p[1] + q[1]) / 2 - cy, (p[0] + q[0]) / 2 - cx)
-    // Facets towards the upper left catch the light.
-    const turn = Math.abs(((a + 2.2 + Math.PI * 3) % (Math.PI * 2)) - Math.PI) / Math.PI
-    poly(g, tones[Math.min(5, Math.floor(turn * 5.2))]!, p, q, [cx, cy])
-  })
-  for (const p of points) line(g, mixInk(color, '#ffffff', 0.5), 0.012, p, [cx, cy])
-  g.globalAlpha = 0.9
-  line(g, mixInk(color, '#ffffff', 0.35), 0.016, ...points, points[0]!)
-  g.globalAlpha = 1
-}
+/** Tones of one mineral, from its brightest facet to its darkest. */
+const tones = (c: string) => [mixInk(c, '#ffffff', 0.7), mixInk(c, '#ffffff', 0.3), c, mixInk(c, INK, 0.3), mixInk(c, INK, 0.58)] as const
 
-const ORE_ART: Record<OreId, (g: Pen, c: string) => void> = {
-  // A ribbed silver fan with a small one behind it.
+/** One piece of each find, about 1 in radius and the right way up. No two share an outline, so nobody has to tell them by colour. */
+const PIECES: Record<OreId, (g: Pen, c: string) => void> = {
+  // A ribbed silver fan.
   tinshell: (g, c) => {
-    const fan = (x: number, y: number, r: number, turn: number) => {
-      g.save(); g.translate(x, y); g.rotate(turn)
-      for (let i = -3; i <= 3; i++) {
-        const a = i * 0.36
-        const tip = r * (1 - Math.abs(i) * 0.035)
-        g.fillStyle = slide(g, 0, 0, Math.sin(a) * r, -Math.cos(a) * r, mixInk(c, '#4a4458', 0.6), c, '#ffffff')
-        g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.sin(a - 0.17) * tip, -Math.cos(a - 0.17) * tip); g.arc(Math.sin(a) * tip, -Math.cos(a) * tip, r * 0.17, a + Math.PI, a + Math.PI * 2); g.closePath(); g.fill()
-        line(g, '#3a3446', 0.02, [0, 0], [Math.sin(a + 0.18) * tip * 1.02, -Math.cos(a + 0.18) * tip * 1.02])
-      }
-      disc(g, ball(g, 0, 0, r * 0.18, '#ffffff', c), 0, 0, r * 0.17)
-      g.restore()
+    for (let i = -3; i <= 3; i++) {
+      const a = i * 0.34
+      const tip = 1.72 * (1 - Math.abs(i) * 0.05)
+      const [x, y] = [Math.sin(a) * tip, 0.85 - Math.cos(a) * tip]
+      g.fillStyle = slide(g, 0, 0.85, x, y, mixInk(c, '#4a4458', 0.65), c, '#ffffff')
+      g.beginPath(); g.moveTo(0, 0.85); g.lineTo(Math.sin(a - 0.17) * tip, 0.85 - Math.cos(a - 0.17) * tip); g.arc(x, y, 0.29, a + Math.PI, a + Math.PI * 2); g.closePath(); g.fill()
+      line(g, '#3a3446', 0.07, [0, 0.85], [Math.sin(a + 0.17) * tip * 1.05, 0.85 - Math.cos(a + 0.17) * tip * 1.05])
     }
-    fan(0.72, 0.62, 0.25, 0.5)
-    fan(0.45, 0.8, 0.5, -0.12)
+    disc(g, ball(g, 0, 0.78, 0.3, '#ffffff', c), 0, 0.78, 0.27)
   },
-  // Copper-green cubes, grown into each other.
+  // A copper-green cube seen on its corner, a smaller square bitten into every side.
   verdigris: (g, c) => {
-    for (const [x, y, s] of [[0.62, 0.3, 0.2], [0.22, 0.42, 0.24], [0.6, 0.62, 0.25], [0.38, 0.52, 0.3]] as const) {
-      box(g, INK, x - s / 2 - 0.02, y - s / 2 - 0.02, s + 0.1, s + 0.1, 0.02)
-      poly(g, mixInk(c, '#ffffff', 0.5), [x - s / 2, y - s / 2], [x + s / 2, y - s / 2], [x + s / 2 + 0.06, y - s / 2 - 0.06], [x - s / 2 + 0.06, y - s / 2 - 0.06])
-      poly(g, mixInk(c, INK, 0.45), [x + s / 2, y - s / 2], [x + s / 2 + 0.06, y - s / 2 - 0.06], [x + s / 2 + 0.06, y + s / 2 - 0.06], [x + s / 2, y + s / 2])
-      box(g, slide(g, x - s / 2, y - s / 2, x + s / 2, y + s / 2, mixInk(c, '#e8ffd8', 0.35), c, mixInk(c, '#0b4a4a', 0.4)), x - s / 2, y - s / 2, s, s)
-      box(g, mixInk(c, '#0b4a4a', 0.5), x - s * 0.28, y - s * 0.28, s * 0.56, s * 0.56)
-      box(g, slide(g, x - s / 4, y - s / 4, x + s / 4, y + s / 4, mixInk(c, INK, 0.2), mixInk(c, '#ffffff', 0.3)), x - s * 0.2, y - s * 0.2, s * 0.4, s * 0.4)
-    }
+    const [bright, light, own, dark, deep] = tones(c)
+    poly(g, light, [0, -1], [0.88, -0.5], [0, 0], [-0.88, -0.5])
+    poly(g, own, [-0.88, -0.5], [0, 0], [0, 1], [-0.88, 0.5])
+    poly(g, deep, [0.88, -0.5], [0, 0], [0, 1], [0.88, 0.5])
+    poly(g, own, [0, -0.72], [0.46, -0.47], [0, -0.22], [-0.46, -0.47])
+    poly(g, dark, [-0.66, -0.12], [-0.22, 0.13], [-0.22, 0.62], [-0.66, 0.37])
+    poly(g, dark, [0.66, -0.12], [0.22, 0.13], [0.22, 0.62], [0.66, 0.37])
+    line(g, bright, 0.09, [-0.88, -0.5], [0, 0], [0.88, -0.5])
+    line(g, light, 0.07, [0, 0], [0, 1])
   },
-  // Drops of resin with the light still inside them.
+  // A lump of resin with the light still inside it.
   amberwrack: (g, c) => {
-    for (const [x, y, r] of [[0.7, 0.36, 0.13], [0.34, 0.6, 0.21], [0.66, 0.72, 0.15]] as const) {
-      const drop = (k: number) => { g.beginPath(); g.moveTo(x, y - r * 2.1 * k); g.bezierCurveTo(x + r * 0.3 * k, y - r * k, x + r * k, y - r * 0.4 * k, x + r * k, y + r * 0.1); g.arc(x, y + r * 0.1, r * k, 0, Math.PI); g.bezierCurveTo(x - r * k, y - r * 0.4 * k, x - r * 0.3 * k, y - r * k, x, y - r * 2.1 * k); g.fill() }
-      g.fillStyle = INK; drop(1.14)
-      const fade = g.createRadialGradient(x + r * 0.2, y + r * 0.45, r * 0.05, x, y, r * 1.7)
-      fade.addColorStop(0, '#fff3b8'); fade.addColorStop(0.35, c); fade.addColorStop(1, mixInk(c, '#7a1c08', 0.75))
-      g.fillStyle = fade; drop(1)
-      disc(g, '#ffffffd0', x - r * 0.4, y - r * 0.35, r * 0.14, r * 0.26)
-    }
+    const fade = g.createRadialGradient(0.2, 0.42, 0.05, 0, 0, 1.25)
+    fade.addColorStop(0, '#fff6c4'); fade.addColorStop(0.35, c); fade.addColorStop(1, mixInk(c, '#7a1c08', 0.8))
+    g.fillStyle = fade
+    g.beginPath(); g.moveTo(0.1, -1.25); g.bezierCurveTo(0.45, -0.75, 1.05, -0.35, 0.95, 0.3); g.bezierCurveTo(0.85, 1.05, -0.75, 1.1, -0.92, 0.3); g.bezierCurveTo(-1.02, -0.3, -0.25, -0.7, 0.1, -1.25); g.fill()
+    disc(g, '#ffffffd8', -0.42, -0.05, 0.13, 0.27)
+    disc(g, '#7a2a0ca0', 0.3, 0.1, 0.13, 0.08)
   },
-  // Pearls in a half shell of their own.
+  // A pearl.
   pearlstone: (g, c) => {
-    for (const [x, y, r] of [[0.7, 0.34, 0.12], [0.36, 0.36, 0.15], [0.66, 0.64, 0.19], [0.36, 0.68, 0.17]] as const) {
-      disc(g, INK, x, y, r + 0.025)
-      const fade = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.05, x, y, r)
-      fade.addColorStop(0, '#ffffff'); fade.addColorStop(0.45, c); fade.addColorStop(0.78, mixInk(c, '#a08ad8', 0.55)); fade.addColorStop(1, mixInk(c, '#ffd0b0', 0.5))
-      disc(g, fade, x, y, r)
-      disc(g, '#ffffff', x - r * 0.38, y - r * 0.42, r * 0.2)
-    }
+    const fade = g.createRadialGradient(-0.32, -0.36, 0.05, 0, 0, 1)
+    fade.addColorStop(0, '#ffffff'); fade.addColorStop(0.4, c); fade.addColorStop(0.76, mixInk(c, '#8f78d0', 0.6)); fade.addColorStop(1, mixInk(c, '#ffd0b0', 0.55))
+    disc(g, fade, 0, 0, 0.96)
+    disc(g, '#ffffff', -0.36, -0.4, 0.2)
   },
-  // A bolt frozen in glass: burning white at the heart, blue only where it thins out.
+  // A splinter of glass as long as three of the others, a white bolt frozen along it.
   stormglass: (g, c) => {
-    const shard = [[0.68, 0.05], [0.22, 0.56], [0.44, 0.56], [0.31, 0.99], [0.83, 0.4], [0.58, 0.41]] as const
-    line(g, INK, 0.1, ...shard, shard[0])
-    poly(g, slide(g, 0.2, 0.1, 0.8, 0.9, mixInk(c, '#ffffff', 0.25), c, mixInk(c, '#1a2a9a', 0.45)), ...shard)
-    poly(g, '#f6fcff', [0.62, 0.17], [0.32, 0.51], [0.53, 0.5], [0.42, 0.78], [0.71, 0.45], [0.5, 0.46])
-    for (const [x, y, r] of [[0.2, 0.24, 0.1], [0.84, 0.74, 0.12]] as const) {
-      poly(g, INK, [x, y - r * 1.7], [x + r * 1.15, y], [x, y + r * 1.7], [x - r * 1.15, y])
-      poly(g, c, [x, y - r * 1.4], [x + r * 0.85, y], [x, y + r * 1.4], [x - r * 0.85, y])
-      poly(g, '#f6fcff', [x, y - r * 0.8], [x + r * 0.45, y], [x, y + r * 0.8], [x - r * 0.45, y])
-    }
+    const [bright, light, own, , deep] = tones(c)
+    poly(g, light, [0, -1.75], [-0.44, -0.85], [-0.36, 1], [0.02, 1.45], [0.06, -0.7])
+    poly(g, deep, [0, -1.75], [0.46, -0.6], [0.4, 0.95], [0.02, 1.45], [0.06, -0.7])
+    poly(g, own, [0, -1.75], [0.46, -0.6], [0.06, -0.7])
+    line(g, bright, 0.05, [0.06, -0.7], [0.02, 1.45])
+    line(g, '#ffffff', 0.15, [-0.04, -1.2], [-0.2, -0.5], [0.12, -0.25], [-0.16, 0.45], [0.06, 0.6], [0, 1.1])
   },
-  // A dark ring with nothing in the middle of it.
+  // Six flat sides round a hole that glows.
   abyssite: (g, c) => {
-    const six = (r: number, turn = 0) => Array.from({ length: 6 }, (_, i) => [0.5 + r * Math.cos(i * 1.0472 + turn), 0.52 + r * Math.sin(i * 1.0472 + turn)] as const)
-    poly(g, INK, ...six(0.47))
-    gem(g, c, six(0.43), 0.5, 0.52)
-    poly(g, mixInk(c, '#ffffff', 0.45), ...six(0.26))
-    poly(g, '#0b0318', ...six(0.225))
-    for (let i = 0; i < 6; i++) disc(g, '#f0d8ff', 0.5 + 0.34 * Math.cos(i * 1.0472 + 0.52), 0.52 + 0.34 * Math.sin(i * 1.0472 + 0.52), 0.022)
+    const six = (r: number) => Array.from({ length: 6 }, (_, i) => [r * Math.cos(i * 1.0472), r * Math.sin(i * 1.0472)] as const)
+    const [bright, light, own, dark, deep] = tones(c)
+    const [outer, inner] = [six(1.04), six(0.5)]
+    ;[deep, dark, own, light, bright, light].forEach((ink, i) => poly(g, ink, outer[i]!, outer[(i + 1) % 6]!, inner[(i + 1) % 6]!, inner[i]!))
+    poly(g, mixInk(c, '#1a0436', 0.75), ...inner)
+    poly(g, bright, ...six(0.24))
+    line(g, bright, 0.05, ...outer, outer[0]!)
   },
-  // A four-pointed star of red salt, beating.
+  // A four-pointed star of red salt.
   heartsalt: (g, c) => {
-    const star = (r: number, w: number, turn: number) => Array.from({ length: 8 }, (_, i) => { const k = i % 2 ? w : r; return [0.5 + k * Math.sin(i * 0.7854 + turn), 0.5 - k * Math.cos(i * 0.7854 + turn)] as const })
-    gem(g, mixInk(c, '#5a0a30', 0.45), star(0.36, 0.15, 0.7854), 0.5, 0.5)
-    line(g, INK, 0.05, ...star(0.5, 0.15, 0), star(0.5, 0.15, 0)[0]!)
-    gem(g, c, star(0.5, 0.15, 0), 0.5, 0.5)
-    disc(g, ball(g, 0.5, 0.5, 0.13, '#ffffff', '#ffb0a0'), 0.5, 0.5, 0.11)
+    const [bright, light, own, dark, deep] = tones(c)
+    for (const [r, w, turn] of [[0.85, 0.3, 0.7854], [1.4, 0.36, 0]] as const) for (let i = 0; i < 4; i++) {
+      const a = i * 1.5708 + turn
+      const tip = [r * Math.sin(a), -r * Math.cos(a)] as const
+      const side = (by: number) => [w * Math.sin(a + by), -w * Math.cos(a + by)] as const
+      const front = turn === 0
+      poly(g, i === 0 || i === 3 ? (front ? bright : own) : front ? light : dark, tip, side(-0.7854), [0, 0])
+      poly(g, i === 0 || i === 3 ? (front ? own : dark) : front ? dark : deep, tip, side(0.7854), [0, 0])
+    }
+    disc(g, '#fff4ec', 0, 0, 0.16)
   },
+}
+/**
+ * How the pieces of one tile lie: x, y, size, turn. One is large, and the rest run up to the edge of the tile, so tiles side by
+ * side make one vein. The last two are for where a vein thins out.
+ */
+const LIES = [
+  [[0.88, 0.14, 0.1, 0.5], [0.06, 0.66, 0.11, -0.9], [0.8, 0.78, 0.17, 0.55], [0.26, 0.96, 0.08, 0.2], [0.44, 0.42, 0.34, -0.35]],
+  [[0.14, 0.16, 0.12, -0.5], [0.95, 0.3, 0.09, 0.9], [0.16, 0.86, 0.14, 0.3], [0.9, 0.88, 0.1, -0.4], [0.56, 0.54, 0.36, 0.2]],
+  [[0.36, 0.06, 0.09, 0.1], [0.78, 0.3, 0.22, 0.45], [0.97, 0.78, 0.09, -0.7], [0.06, 0.3, 0.1, 0.8], [0.6, 0.95, 0.09, 0.4], [0.34, 0.62, 0.29, -0.2]],
+  [[0.76, 0.3, 0.09, 0.5], [0.66, 0.8, 0.12, -0.4], [0.36, 0.5, 0.24, 0.3]],
+  [[0.28, 0.26, 0.11, -0.7], [0.86, 0.62, 0.08, 0.6], [0.24, 0.8, 0.09, 0.1], [0.56, 0.52, 0.2, -0.25]],
+] as const
+const DENSE = LIES.length - 2
+
+/** A tile's worth of one find, sunk in the rock: each piece sits in a hole of its own, and the rock laps over its edge. */
+function seam(g: Pen, ore: (typeof ORES)[number], lie: (typeof LIES)[number], seed: number) {
+  const rand = rng(seed)
+  const color = hex(ore.color)
+  const tall = ore.id === 'stormglass' ? 1.45 : ore.id === 'heartsalt' ? 1.25 : 1
+  const round = ore.id === 'pearlstone' ? 0.86 : 1
+  for (const [x, y, size, turn] of lie) {
+    g.save()
+    g.translate(x, y)
+    g.rotate(turn)
+    g.scale(size * round, size * round)
+    const shore = Array.from({ length: 11 }, (_, i) => { const r = 0.8 + rand() ** 1.5 * 0.42; return [r * Math.cos(i * 0.5712), r * Math.sin(i * 0.5712) * tall] as const })
+    poly(g, mixInk(color, '#1c0d14', 0.82) + 'c0', ...shore.map(([px, py]) => [px * 1.1, py * 1.1 + 0.05] as const))
+    g.beginPath()
+    for (const [px, py] of shore) g.lineTo(px, py)
+    g.clip()
+    PIECES[ore.id](g, color)
+    g.restore()
+  }
 }
 /** How strongly each find shines on its own, by its place in the price list: the dear ones light their surroundings. */
 const oreGlow = (i: number) => Math.max(0, (i - 1.2) / (ORES.length - 1.2))
 
-/** Cell of everything that is not ore; ore number `i` is in cell `i`. */
-export const KINDS = { slab: 7, brine: 8, gas: 9, casket: 10, iron: 11, dust: 12, snap: 13, plate: 14, prop: 15, stone: 16, deck: 17 }
+/** Cells of everything else that is set into the rock. They come after the ores, which have one cell for each way of lying. Slab and brine are part of the rock itself, see `rock.ts`. */
+const FIRST = ORES.length * LIES.length
+export const KINDS = { gas: FIRST, casket: FIRST + 1, iron: FIRST + 2, dust: FIRST + 3, snap: FIRST + 4, plate: FIRST + 5, prop: FIRST + 6, stone: FIRST + 7, deck: FIRST + 8 }
 const CELL_OF: Partial<Record<number, number>> = {
-  [T.SLAB]: KINDS.slab, [T.BRINE]: KINDS.brine, [T.GAS]: KINDS.gas, [T.CASKET]: KINDS.casket, [T.DUST]: KINDS.dust, [T.SNAP]: KINDS.snap,
+  [T.GAS]: KINDS.gas, [T.CASKET]: KINDS.casket, [T.DUST]: KINDS.dust, [T.SNAP]: KINDS.snap,
   [T.PLATE]: KINDS.plate, [T.PROP]: KINDS.prop, [T.IRON]: KINDS.iron, [T.STONE]: KINDS.stone, [T.DECK]: KINDS.deck,
 }
 
 function tileArt(kind: keyof typeof KINDS, g: Pen) {
-  if (kind === 'slab') {
-    // One dense, polished block. Pale scars show where other drills gave up.
-    const edge = [[0.0, 0.1], [0.12, -0.02], [0.86, 0.0], [1.01, 0.12], [1.0, 0.88], [0.9, 1.01], [0.14, 1.0], [-0.01, 0.9]] as const
-    poly(g, '#0b0d12', ...edge.map(([x, y]) => [0.5 + (x - 0.5) * 1.05, 0.5 + (y - 0.5) * 1.05] as const))
-    poly(g, slide(g, 0, 0, 1, 1, '#b4c2d0', '#7f8d9e', '#5a6674'), ...edge)
-    poly(g, slide(g, 0.1, 0.1, 0.9, 0.9, '#3f4857', '#2a303c', '#1a1e28'), [0.07, 0.16], [0.17, 0.06], [0.83, 0.07], [0.93, 0.17], [0.93, 0.83], [0.83, 0.93], [0.17, 0.93], [0.07, 0.83])
-    for (const [x, y, l] of [[0.24, 0.52, 0.3], [0.36, 0.66, 0.38], [0.58, 0.72, 0.2]] as const) {
-      line(g, '#12141b', 0.05, [x, y], [x + l, y - l])
-      line(g, '#b9c6d2', 0.022, [x + 0.01, y + 0.012], [x + l + 0.01, y - l + 0.012])
-    }
-  } else if (kind === 'brine') {
-    // Acid eating its way out of the rock: a ragged black burn, a torn outline that never closes, and drips that have already got away.
-    const rand = rng(8)
-    const shore = Array.from({ length: 26 }, (_, i) => { const a = i * 0.2417; const r = 0.42 + (i % 2 ? 0.08 : -0.01) + rand() * 0.05; return [0.5 + r * Math.cos(a), 0.46 + r * Math.sin(a) * 0.9] as const })
-    poly(g, '#021016', ...shore.map(([x, y]) => [0.5 + (x - 0.5) * 1.2, 0.46 + (y - 0.46) * 1.2] as const))
-    const drips = [[0.2, 0.98, 0.05], [0.44, 1.1, 0.06], [0.71, 1.0, 0.045]] as const
-    for (const [x, y, r] of drips) { poly(g, '#021016', [x - r * 1.9, 0.68], [x + r * 1.9, 0.68], [x + r * 1.5, y], [x - r * 1.5, y]); disc(g, '#021016', x, y, r * 1.6) }
-    poly(g, slide(g, 0.5, 0.05, 0.5, 0.95, '#05303c', '#0a7484', '#23c6cc'), ...shore)
-    for (const [x, y, r] of drips) { poly(g, '#23c6cc', [x - r, 0.72], [x + r, 0.72], [x + r * 0.55, y - r], [x - r * 0.55, y - r]); disc(g, '#7ff4ec', x, y, r) }
-    for (let i = 0; i < 26; i += 5) line(g, '#e6fff4', 0.045, ...[0, 1, 2, 3].map(k => shore[(i + k) % 26]!))
-    // It boils from below: a crust of dark scum on top, broken by rising streaks.
-    for (const [x, y, l] of [[0.3, 0.42, 0.2], [0.43, 0.3, 0.36], [0.58, 0.44, 0.24], [0.7, 0.34, 0.2]] as const) line(g, '#062a34', 0.055, [x, y], [x + 0.03, y + l * 0.5], [x - 0.01, y + l])
-    for (const [x, y] of [[0.37, 0.62], [0.52, 0.7], [0.65, 0.58]] as const) disc(g, '#d8fff2', x, y, 0.026)
-  } else if (kind === 'gas') {
+  if (kind === 'gas') {
     // Blisters under a skin about to split.
-    disc(g, '#1c1a08', 0.5, 0.5, 0.49, 0.47)
     for (let i = 0; i < 9; i++) { const a = i * 0.698; line(g, '#5a5a18', 0.05, [0.5 + Math.cos(a) * 0.3, 0.5 + Math.sin(a) * 0.3], [0.5 + Math.cos(a) * 0.46, 0.5 + Math.sin(a) * 0.45]) }
     for (const [x, y, r] of [[0.66, 0.34, 0.15], [0.33, 0.38, 0.17], [0.7, 0.64, 0.13], [0.45, 0.66, 0.22]] as const) {
       disc(g, '#26280a', x, y, r + 0.025)
@@ -228,33 +221,17 @@ function paintAtlas(glowing: boolean) {
       draw()
       g.restore()
     }
-    ORES.forEach((ore, i) => cell(i, () => {
-      if (glowing) {
-        const k = oreGlow(i)
-        if (!k) return
-        const fade = g.createRadialGradient(0.5, 0.52, 0.05, 0.5, 0.52, 0.46)
-        fade.addColorStop(0, `rgba(255,255,255,${0.3 + k * 0.7})`)
-        fade.addColorStop(1, `rgba(255,255,255,${k * 0.25})`)
-        g.fillStyle = fade
-        g.fillRect(-0.15, -0.15, SPAN, SPAN)
-        return
-      }
-      // Every find sits in a black socket of its own, the same in any light; plain rock and hazards never have one.
-      const pit = g.createRadialGradient(0.5, 0.52, 0.3, 0.5, 0.52, 0.64)
-      pit.addColorStop(0, '#060308'); pit.addColorStop(0.62, '#060308'); pit.addColorStop(1, '#06030800')
-      const rand = rng(i + 3)
-      g.fillStyle = pit
-      g.beginPath()
-      for (let a = 0; a < 14; a++) { const r = 0.5 + rand() * 0.13; g.lineTo(0.5 + r * Math.cos(a * 0.4488), 0.52 + r * Math.sin(a * 0.4488)) }
-      g.fill()
-      ORE_ART[ore.id](g, hex(ore.color))
-    }))
+    ORES.forEach((ore, i) => LIES.forEach((lie, n) => cell(i * LIES.length + n, () => {
+      if (!glowing) return seam(g, ore, lie, i * 7 + n + 3)
+      const k = oreGlow(i)
+      if (!k) return
+      g.fillStyle = `rgba(255,255,255,${0.2 + k * 0.5})`
+      g.fillRect(-0.15, -0.15, SPAN, SPAN)
+    })))
     for (const kind of Object.keys(KINDS) as (keyof typeof KINDS)[]) cell(KINDS[kind], () => {
       if (!glowing) return tileArt(kind, g)
-      // The steel rim of a slab shows with no lamp near it.
-      if (kind === 'slab') return line(g, 'rgba(255,255,255,0.5)', 0.05, [0.15, 0.03], [0.85, 0.03], [0.97, 0.15], [0.97, 0.85], [0.85, 0.97], [0.15, 0.97], [0.03, 0.85], [0.03, 0.15], [0.15, 0.03])
-      if (kind !== 'brine' && kind !== 'gas' && kind !== 'casket') return
-      const [inner, outer] = { brine: [0.95, 0.7], gas: [0.75, 0.25], casket: [0.8, 0.12] }[kind]
+      if (kind !== 'gas' && kind !== 'casket') return
+      const [inner, outer] = { gas: [0.75, 0.25], casket: [0.8, 0.12] }[kind]
       const fade = g.createRadialGradient(0.5, 0.52, 0.1, 0.5, 0.52, 0.5)
       fade.addColorStop(0, `rgba(255,255,255,${inner})`)
       fade.addColorStop(1, `rgba(255,255,255,${outer})`)
@@ -268,11 +245,21 @@ function paintAtlas(glowing: boolean) {
 export const TILE_ART = sculpt(COLUMNS * SPAN, ROWS * SPAN, CELL_PX / SPAN, paintAtlas(false), paintAtlas(true))
 export const TILE_SHEET = { columns: COLUMNS, rows: ROWS }
 
+/** One piece of ore on its own, in the middle of a tile. */
+export const drawOre = (g: Pen, id: OreId) => {
+  g.translate(0.5, 0.52)
+  const size = id === 'stormglass' ? 0.3 : id === 'heartsalt' ? 0.33 : 0.38
+  if (id === 'stormglass') g.rotate(0.5)
+  g.scale(size, size)
+  PIECES[id](g, hex(ORES.find(o => o.id === id)!.color))
+}
+
 let loose: Relief | undefined
-/** Ore out of the rock, without the hollow it lay in: `ORES.length` columns, one tile each. Painted when first asked for. */
+/** Ore out of the rock: `ORES.length` columns, one tile and one piece each. Painted when first asked for. */
 export const looseOres = () => loose ??= sculpt(ORES.length, 1, 110, g => ORES.forEach((ore, i) => {
-  g.save(); g.translate(i, 0)
-  ORE_ART[ore.id](g, hex(ore.color))
+  g.save()
+  g.translate(i, 0)
+  drawOre(g, ore.id)
   g.restore()
 }), g => { g.fillStyle = '#ffffff50'; g.fillRect(0, 0, ORES.length, 1) })
 
@@ -291,10 +278,7 @@ export function createTiles(scene: Scene, field: Field) {
   const mirrored = varying(cell.w)
   const row = floor(kind.add(0.5).div(COLUMNS))
   const inCell = varying(corner)
-  const liquid = smoothstep(0.6, 0.4, kind.sub(KINDS.brine).abs())
-  // Brine is never still.
-  const ripple = vec2(sin(here.y.mul(9).add(clock.mul(2.1))), sin(here.x.mul(7).sub(clock.mul(1.7)))).mul(0.022).mul(liquid)
-  const spot = clamp(vec2(inCell.x.mul(mirrored), inCell.y.negate()).add(ripple).add(0.5), 0.01, 0.99).add(vec2(floor(kind.add(0.5)).sub(row.mul(COLUMNS)), row)).div(vec2(COLUMNS, ROWS))
+  const spot = clamp(vec2(inCell.x.mul(mirrored), inCell.y.negate()).add(0.5), 0.01, 0.99).add(vec2(floor(kind.add(0.5)).sub(row.mul(COLUMNS)), row)).div(vec2(COLUMNS, ROWS))
   const sheetUv = vec2(spot.x, float(1).sub(spot.y))
   const raw = texture(TILE_ART.map, sheetUv)
   // A canvas forgets the colour of nearly clear pixels, and strong light would show it.
@@ -305,16 +289,16 @@ export function createTiles(scene: Scene, field: Field) {
   const depth = shape.r.sub(0.5).mul(2.5)
   const spill = lightAt().a.mul(beam(here)).mul(smoothstep(0.5, 0, depth))
   const shine = max(wash(here), spill)
-  const pulse = sin(clock.mul(2.2).add(here.x.mul(1.9)).add(here.y.mul(1.3))).mul(smoothstep(0.5, 0.6, kind.sub(KINDS.slab).abs())).mul(0.25).add(0.85)
+  const pulse = sin(clock.mul(2.2).add(here.x.mul(1.9)).add(here.y.mul(1.3))).mul(0.25).add(0.85)
   // A slow glint walks across everything worth picking up.
   const walk = here.x.add(here.y.mul(0.6)).mul(0.9).sub(clock.mul(1.1)).fract()
-  const glint = smoothstep(0.08, 0, walk.sub(0.5).abs()).mul(smoothstep(0.35, 0.8, skin.g)).mul(smoothstep(KINDS.slab - 0.4, KINDS.slab - 0.6, kind))
-  const face = lit({ color: skin.rgb, normal: normalize(vec3(bump, 0.6)), gloss: relief.b.mul(1.1), lamp: shine, glow: skin.rgb.mul(relief.a).mul(pulse).mul(liquid.mul(0.7).add(0.55)).add(skin.rgb.mul(glint).mul(shine.add(survey.mul(0.6))).mul(1.6)) })
+  const glint = smoothstep(0.08, 0, walk.sub(0.5).abs()).mul(smoothstep(0.35, 0.8, skin.g)).mul(smoothstep(FIRST - 0.4, FIRST - 0.6, kind))
+  const face = lit({ color: skin.rgb, normal: normalize(vec3(bump, 0.6)), gloss: relief.b.mul(1.1), lamp: shine, glow: skin.rgb.mul(relief.a).mul(pulse).mul(0.55).add(skin.rgb.mul(glint).mul(shine.add(survey.mul(0.6))).mul(1.6)) })
   const material = new MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, side: DoubleSide, forceSinglePass: true })
   material.positionNode = vec3(cell.x.add(0.5).add(corner.x.mul(SPAN)), cell.y.add(0.5).negate().add(corner.y.mul(SPAN)), 0)
   // Remembered finds stay legible, thinner than lit ones.
-  material.colorNode = face.add(skin.rgb.mul(mix(vec3(0.34), ambient, 0.3)).mul(survey.mul(1.6).add(1)))
-  const chewed = smoothstep(-0.03, 0.03, here.distance(bite.xy).sub(bite.z))
+  material.colorNode = face.add(skin.rgb.mul(mix(vec3(0.34), ambient, 0.3)).mul(survey.mul(0.6).add(0.8)).mul(kept).mul(recede(here.distance(lamp.xy))))
+  const chewed = smoothstep(-0.03, 0.03, toBite(here))
   const sure = smoothstep(0.35, 0.8, field.memoryAt(here).r)
   material.opacityNode = skin.a.mul(chewed).mul(sure)
   const mesh = new Mesh(geometry, material)
@@ -322,19 +306,38 @@ export function createTiles(scene: Scene, field: Field) {
   mesh.renderOrder = 2
   scene.add(mesh)
 
-  const glowing: { x: number; y: number; kind: number; phase: number }[] = []
+  const glowing: { x: number; y: number; kind: number | undefined; ore: number; phase: number }[] = []
+  /** How each piece of ore lies, settled when it is first seen: digging beside it does not move it, and it tells nothing of ore still in the dark. */
+  const lies = new Map<number, number>()
+  let of: World | undefined
+  const lieOf = (world: World, x: number, y: number) => {
+    const i = at(x, y)
+    let lie = lies.get(i)
+    if (lie === undefined) {
+      // Where few others of its kind lie beside it, a vein is running out.
+      const beside = ([[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]] as const).filter(([a, b]) => tileAt(world, a, b) === world.tiles[i] && world.seen[at(a, b)]).length
+      lies.set(i, lie = beside < 2 ? DENSE + (x + y) % 2 : (x * 5 + y * 11) % DENSE)
+    }
+    return lie
+  }
   const rebuild = (lease: Lease) => {
     const { world } = lease.dive
+    if (of !== world) lies.clear()
+    of = world
     let n = 0
     glowing.length = 0
     for (let y = 0; y < WORLD_H; y++) {
       for (let x = 0; x < WORLD_W; x++) {
         const tile = world.tiles[at(x, y)]!
         if (tile <= T.ROCK || !world.seen[at(x, y)]) continue
-        const k = CELL_OF[tile] ?? tile - T.ORE
-        const mirrored = tile === T.SNAP ? shellAt(lease, x, y)?.face === -1 : k < ORES.length && (x * 7 + y * 13) % 3 === 0
-        cells.setXYZW(n++, x, y, k, mirrored ? -1 : 1)
-        if (k < ORES.length ? oreGlow(k) > 0.15 : k === KINDS.brine || k === KINDS.gas || k === KINDS.casket) glowing.push({ x: x + 0.5, y: y + 0.5, kind: k, phase: x * 1.7 + y * 2.9 })
+        if (tile === T.SLAB) continue
+        if (tile === T.BRINE) { glowing.push({ x: x + 0.5, y: y + 0.5, kind: undefined, ore: -1, phase: x * 1.7 + y * 2.9 }); continue }
+        const kind = CELL_OF[tile]
+        const ore = kind === undefined ? tile - T.ORE : -1
+        const lie = ore < 0 ? 0 : lieOf(world, x, y)
+        const mirrored = tile === T.SNAP ? shellAt(lease, x, y)?.face === -1 : ore >= 0 && (x * 7 + y * 13) % 2 === 0
+        cells.setXYZW(n++, x, y, (kind ?? ore * LIES.length) + lie, mirrored ? -1 : 1)
+        if (ore >= 0 ? oreGlow(ore) > 0.15 : kind === KINDS.gas || kind === KINDS.casket) glowing.push({ x: x + 0.5, y: y + 0.5, kind, ore, phase: x * 1.7 + y * 2.9 })
       }
     }
     geometry.instanceCount = n
@@ -349,10 +352,10 @@ export function createTiles(scene: Scene, field: Field) {
       for (const s of glowing) {
         if (s.y < top - 3 || s.y > bottom + 3) continue
         const beat = 0.85 + 0.15 * Math.sin(clock * 2.2 + s.phase)
-        if (s.kind === KINDS.brine) light.glow(s.x, s.y, 2.3, '#1fd0e8', 0.5 * beat)
-        else if (s.kind === KINDS.gas) light.glow(s.x, s.y, 1.9, '#c8e030', 0.32 * beat)
+        if (s.kind === KINDS.gas) light.glow(s.x, s.y, 1.9, '#c8e030', 0.32 * beat)
         else if (s.kind === KINDS.casket) light.glow(s.x, s.y, 2.4, '#ffd98a', 0.5 * beat)
-        else light.glow(s.x, s.y, 1.1 + 1.4 * oreGlow(s.kind), hex(ORES[s.kind]!.color), (0.12 + 0.42 * oreGlow(s.kind)) * beat)
+        else if (s.ore < 0) light.glow(s.x, s.y, 2.3, '#1fd0e8', 0.45 * beat)
+        else light.glow(s.x, s.y, 0.9 + 1.1 * oreGlow(s.ore), hex(ORES[s.ore]!.color), (0.12 + 0.42 * oreGlow(s.ore)) * beat * (s.y < PLACES[4]!.from ? 0.8 : 0.5))
       }
     },
   }

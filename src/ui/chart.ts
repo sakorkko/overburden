@@ -1,7 +1,7 @@
 import { ORES, PLACES, WORLD_H, WORLD_W, type OreId } from '../sim/content.ts'
 import { isOpen } from '../sim/lease.ts'
 import { T, at as tileIndex, eternal, oreOf } from '../sim/world.ts'
-import { HAND, oreArt, oreColor, orePath, roseArt } from './art.ts'
+import { HAND, ORE_PATHS, oreColor, roseArt } from './art.ts'
 import { contoursOf } from './contours.ts'
 import type { Desk } from './desk.ts'
 import { button } from './screens.ts'
@@ -12,7 +12,7 @@ const SKY = 4
 /** Pixels per fathom on the narrow strip that shows the whole plot. */
 const STRIP = 2
 
-const shapes = new Map(ORES.map(o => [o.id, new Path2D(orePath(o.id))]))
+const shapes = new Map(ORES.map(o => [o.id, new Path2D(ORE_PATHS[o.id])]))
 
 /** The plot as far as it has been seen, on a roll of survey paper. */
 export function showChart(desk: Desk, back: () => void) {
@@ -264,7 +264,7 @@ export function showChart(desk: Desk, back: () => void) {
         ${crate ? `<div class="pencil"><dt>Your haul</dt><dd>${deep(crate.y)}</dd></div>` : ''}
         </dl>
         ${missing.length ? `<p class="pencil"><b>Plates</b> at ${missing.map(p => Math.round(p.y)).sort((a, b) => a - b).join(', ')} fm</p>` : ''}
-        ${found.size ? `<ul>${ORES.filter(o => found.has(o.id)).map(o => `<li>${oreArt(o.id)}<b>${found.get(o.id)}</b></li>`).join('')}</ul>` : ''}
+        ${found.size ? `<ul>${ORES.filter(o => found.has(o.id)).map(o => `<li><svg class="art ore" viewBox="0 0 24 24" style="--fill:${oreColor(o.id)}" aria-hidden="true"><path d="${ORE_PATHS[o.id]}"/></svg><b>${found.get(o.id)}</b></li>`).join('')}</ul>` : ''}
         ${buried ? '<p class="small"><span class="diamond"></span> buried</p>' : ''}
         <p class="small"><kbd>↑</kbd><kbd>↓</kbd> scroll</p>${button('close', `${HAND}Close <kbd>M</kbd>`, { cls: 'plain' })}</aside></div>`,
     on: { close: back },
